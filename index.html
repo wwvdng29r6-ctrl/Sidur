@@ -1162,7 +1162,9 @@ function whenTxt(d){
    מנוע הסבב — מחזור 21 יום, 3 משמרות
    ============================================================ */
 function mkVersion(v){v._eff=strip(pd(v.effectiveFrom));v._anchor=strip(pd(v.cycleStart));return v}
-const BASE_VERSION={id:'סידור 2026',effectiveFrom:'2026-01-04',cycleStart:'2026-05-31',pattern:[[0,2,5,6],[3],[1,4]],shifts:[{name:'א׳',off:14},{name:'ב׳',off:7},{name:'ג׳',off:0}],my:'ג׳'};
+// הסבב הבסיסי — ממשיך ברצף את סידור 2026 האמיתי (שבוע 27.12–2.1: א׳ בראשון-שלישי-שישי-שבת, ג׳ ברביעי, ב׳ בשני-חמישי),
+// ולכן 2027 ואילך ממשיכים את סדר הימים של 2026. (עד גרסה 10 א׳ ו־ג׳ היו הפוכות — 14 ו־0 — ו־2027 לא המשיך את 2026.)
+const BASE_VERSION={id:'סידור 2026',effectiveFrom:'2026-01-04',cycleStart:'2026-05-31',pattern:[[0,2,5,6],[3],[1,4]],shifts:[{name:'א׳',off:0},{name:'ב׳',off:7},{name:'ג׳',off:14}],my:'ג׳'};
 const freshBase=()=>mkVersion(JSON.parse(JSON.stringify(BASE_VERSION)));
 let SCHEDULES=[freshBase()];
 const jan1T=()=>new Date(TARGET_YEAR,0,1);
@@ -2273,6 +2275,7 @@ function migRulesText(mk){
   if(mk<7)R.push('חג של יומיים ומעלה נחשב כמו שבת');
   if(mk<8)R.push('אחרי שישי-שבת המשמרת שסגרה שבת עובדת יום אחד בשבוע שאחרי');
   if(mk<9)R.push('עד 12 משמרות בחודש לכל משמרת');
+  if(!R.length)return '';
   return (R.length>1?'כללים חדשים: ':'כלל חדש: ')+R.join(' · ')+'. הטיוטה עודכנה.';
 }
 // "משמרת ב׳: 13 משמרות במאי" — חודשים מעל 12 משמרות
@@ -2295,7 +2298,8 @@ const STORE_KEY='sidur-avoda-v1';
 // 7 = חג של יומיים ומעלה באמצע השבוע נחשב כמו שבת: המשמרת שעושה אותו לא עושה את סוף השבוע של אותו שבוע (בספירה לא נספר)
 // 8 = אחרי שישי-שבת המשמרת שסגרה שבת עובדת יום אחד בשבוע שאחרי (כלל רך) · חגי העדות לא נכנסים לכללי סופי השבוע
 // 9 = בשום מצב לא 13 משמרות בחודש לאותה משמרת (עד 12) — כלל קשיח, וטיוטה עם חודש כזה לא מאושרת
-const DATA_REV=9;let _migNote=false,_migSave=false,_migAtz=false;
+// 10 = הסבב ממשיך ברצף את סידור 2026 (שבוע 27.12–2.1 כמו בסידור) — הטיוטה ותוכנית המנוע נבנות מחדש על הסדר הזה
+const DATA_REV=10;let _migNote=false,_migSave=false,_migAtz=false,_migCont=false;
 let _saveT=null,_savedAt=null;
 // at: זמן השמירה. נתונים שהגיעו מהסנכרון נשמרים עם הזמן שלהם, כדי שלא ייראו כשינוי חדש של המכשיר הזה.
 function snapshot(at){
@@ -2342,7 +2346,8 @@ function applyState(d){
 // בכל מעבר: טיוטה שלא נערכה ידנית (זהה לנוסחה + ימי איזון) נבנית מחדש לפי הבסיס החדש, כולל בחירות ידניות לחגים.
 function migrateVerified(rev){
   if(rev<2)[2024,2025,2026].forEach(y=>{delete HIST_EDITS[y];delete TOT_EDITS[y]});
-  const m=curDraft();
+  const m=curDraft(),cont=rev<10&&contOld();
+  if(!m&&cont)_migCont=contRebase();
   if(m){
     const m0=Object.assign({},m);
     // עד גרסה 5: עצמאות 24 שעות ובלי מגבלה שבועית — הבסיס הישן מחושב לפי הכללים של אז
@@ -2365,11 +2370,44 @@ function migrateVerified(rev){
     // גרסאות 6–7: אותה תוכנית לפי הכללים של אז (6 — בלי חג ושבת באותו שבוע; 7 — בלי יום אחד אחרי שישי-שבת)
     if(!wasBase&&rev>=6){legacyRules(rev);wasBase=diffCount(m,planOf(y).map)===0;if(!wasBase)draftPins();legacyRules()}
     if(!wasBase&&rev<6){legacyRev5(true);draftPins();legacyRev5(false)}
+    // עד גרסה 9: הסבב לא המשיך את 2026 — עוברים לסבב שממשיך אותו (תוכנית מנוע שנבנתה על הסבב הישן מבוטלת)
+    if(cont){_migCont=contRebase();if(!wasBase){_migCont.pins=rebaseDraft(m0,draftPins());_migCont.edited=true}}
     if(wasBase)newDraft();else draftRulesFix();
     // ההודעה אחרי המעבר: עצמאות (מגרסה ישנה מ־6), או הכללים החדשים מאז (6 — חג כמו שבת; 7 — יום אחד אחרי שישי-שבת)
     _migAtz=diffCount(m0,curDraft())>0?(rev<6?'atz':rev):false; // מגרסה 6 ואילך: הגרסה הישנה — ההודעה מונה את כל הכללים מאז
+    if(_migCont)_migCont.draft=diffCount(m0,curDraft());
   }
   bumpData();if(rev<2)_migNote=true;else _migSave=true;
+}
+// הסבב הבסיסי עדיין בסדר הישן (א׳14 · ב׳7 · ג׳0), שלא ממשיך את סידור 2026
+const OLD_BASE_OFFS={'א׳':14,'ב׳':7,'ג׳':0};
+function contOld(){const b=SCHEDULES.find(v=>v.id===BASE_VERSION.id);return !!b&&b.shifts.every(x=>OLD_BASE_OFFS[x.name]===x.off)}
+// מעבר לסבב שממשיך את 2026: הבסיס מקבל את הסדר החדש, ותוכנית מנוע לשנים הבאות (שנבנתה על הסדר הישן) מבוטלת
+function contRebase(){
+  const b=SCHEDULES.find(v=>v.id===BASE_VERSION.id),j=new Date(2027,0,1);
+  if(b)b.shifts=BASE_VERSION.shifts.map(x=>({name:x.name,off:x.off}));
+  const n=SCHEDULES.length;SCHEDULES=SCHEDULES.filter(v=>v._eff<j);bumpData();
+  return{plan:SCHEDULES.length<n,appr:Object.keys(APPROVED).some(y=>+y>=2027),pins:0,draft:0,edited:false};
+}
+// טיוטה שנערכה ידנית — נבנית מחדש על הסבב שממשיך את 2026: הימים שנקבעו ידנית נשמרים כמו שהם,
+// והשאר (החזר ימים, סופי שבוע, שבועות, חודשים, רצפים ואיזון הסה״כ) מסתדר סביבם. מחזיר כמה ימים ידניים נשמרו.
+function rebaseDraft(old,pins){
+  const keys=[...pins];newDraft();
+  const base=Object.assign({},DRAFT_MAP),f=[0,0,0];
+  for(const k in base){const s=SHIFT_NAMES.indexOf(base[k]);if(s>=0)f[s]++}
+  keys.forEach(k=>{if(k in old&&(old[k]||null)!==(base[k]||null)){DRAFT_MAP[k]=old[k]||null;DRAFT_PINS.add(k)}});
+  if(!DRAFT_PINS.size)return 0;
+  const x=chatCtx();chatSettle(x,f);
+  for(let i=0;i<x.N;i++)if(x.a[i]!==x.a0[i])DRAFT_MAP[isoOf(dayAt(x.y,i))]=x.a[i]>=0?SHIFT_NAMES[x.a[i]]:null;
+  bumpData();return DRAFT_PINS.size;
+}
+function contMigText(c){
+  const t=['הסבב ממשיך עכשיו ברצף את סידור 2026 — שבוע 27.12–2.1 כמו בסידור, ומשם בסדר הקבוע.'];
+  if(c.plan)t.push('תוכנית המנוע הקודמת נבנתה על הסדר הישן ובוטלה — כדאי להריץ את המנוע שוב.');
+  if(c.edited)t.push('הטיוטה נבנתה מחדש'+(c.pins?' ו־'+c.pins+' ימים שקבעת ידנית נשמרו':'')+'.');
+  else if(c.draft)t.push('הטיוטה עודכנה.');
+  if(c.appr)t.push('הסידור שכבר אושר לא שונה — כדי להחליף אותו צריך לאשר את הטיוטה מחדש.');
+  return t.join(' ');
 }
 // טיוטה שנערכה ידנית (מעבר לגרסה 6): ערב עצמאות עובר למשמרת שעושה את החג, ושבועות עם יותר מ־4 ימים מתוקנים —
 // ימי ההחזר בקרבת מקום, בלי לגעת בימים שנקבעו ידנית. בחירה ידנית לחג קובעת את המשמרת; ערב שנקבע ידנית (והחג לא) — המשמרת של הערב.
@@ -2849,7 +2887,7 @@ function renderNext(keep){
     ${ds.wkOver.length?`<div class="note amber" style="margin:12px 0 0">${ico('i-alert')}<div><b>${ds.wkOver.length===1?'שבוע אחד עם יותר מ־4 ימי עבודה למשמרת':ds.wkOver.length+' שבועות עם יותר מ־4 ימי עבודה למשמרת'}</b><span>${esc(ds.wkOver.map(o=>'משמרת '+o.S+': '+o.range+' ('+o.n+' ימים)').join(' · '))} — המותר: עד 4 ימים בשבוע (ראשון עד שבת). בצ׳אט: "תתקן שבועות עמוסים".</span></div></div>`:''}
     <div class="row-btns" style="margin-top:14px"><button class="btn btn-ok" id="dwApprove" data-act="draft-approve" ${appr&&!pend?'disabled':''}>${ico('i-check')}${appr&&!pend?'אושר':'אישור והחלה על הלוח'}</button><button class="btn btn-gh" id="dwReset" data-act="draft-reset">${ico('i-undo')}איפוס לפי הנוסחה</button></div></div>`;
   h+=`<div class="card c-5"><div class="ch"><span class="ibox amber">${ico('i-zap')}</span><h3>מנוע הוגנות</h3></div>
-    <p class="cp">בוחן ${CAND_COUNT} תרחישים של החלפות מקצב: כל חג עובר למשמרת שלא עבדה אותו הכי הרבה זמן ב־3 השנים האחרונות, וסה״כ הימים נשמר בהפרש של יום אחד לכל היותר — בעזרת ימי איזון כשצריך.</p>
+    <p class="cp">בוחן ${CAND_COUNT} תרחישים של החלפות מקצב: כל חג עובר למשמרת שלא עבדה אותו הכי הרבה זמן ב־3 השנים האחרונות, וסה״כ הימים נשמר בהפרש של יום אחד לכל היותר — בעזרת ימי איזון כשצריך. נקודת ההתחלה: הסבב ממשיך ברצף את סדר הימים של ${TARGET_YEAR-1} (${fmtDM(jan1T())} אצל משמרת ${formulaShift(jan1T())||'—'}).</p>
     ${plan.applied?`<div class="note steel">${ico('i-info')}<div><b>תוכנית המנוע פעילה בטיוטה</b><span>${plan.swaps?plan.swaps+' החלפות מקצב מתוכננות':'ללא החלפות מקצב'}</span></div></div>`:''}
     <div class="row-btns"><button class="btn btn-ok" data-act="gen-run">${ico('i-zap')}הפעלת המנוע</button>${plan.applied?`<button class="btn btn-gh" id="planUndo" data-act="plan-undo">${ico('i-undo')}חזרה לסבב הבסיסי</button>`:''}</div></div>`;
   h+=`<div class="card c-12"><div class="ch"><span class="ibox olive">${ico('i-chat')}</span><h3>תיקון בצ׳אט</h3><div class="end">${aiCfg()?`<button class="badge ok pv-badge" data-act="chat-ai" aria-label="חיבור הצ׳אט — מחובר">${aiChain().map(c=>pvIco(c.prov,'sm')).join('')}מחובר</button>`:`<button class="btn btn-gh btn-sm" data-act="chat-ai">${ico('i-key')}חיבור צ׳אט חכם</button>`}</div></div>
@@ -4485,7 +4523,7 @@ function doRestore(file){
     try{
       const d=JSON.parse(r.result);
       if(!d||d.app!=='sidur-avoda')throw new Error('bad');
-      SCHEDULES=[freshBase()];applyState(d);sortTr();pendingGen=null;_migNote=_migSave=_migAtz=false;persistNow();
+      SCHEDULES=[freshBase()];applyState(d);sortTr();pendingGen=null;_migNote=_migSave=_migAtz=_migCont=false;persistNow();
       closeModal('setOv');refresh();toast(SYNC.code?'הגיבוי שוחזר ונשלח למכשירים המסונכרנים':'הגיבוי שוחזר');
     }catch(e){toast('הקובץ אינו גיבוי תקין של אפליקציה זו')}
   };
@@ -4797,7 +4835,7 @@ function syncApply(node,keep){
     if(keep&&_savedAt){flushSave();syncKeepPrev(JSON.stringify(snapshot(_savedAt)),_savedAt,'here')}
     clearTimeout(_saveT);_saveT=null;_sGen++;
     SCHEDULES=[freshBase()];applyState(d);sortTr();pendingGen=null;
-    const mig=_migNote||_migSave;_migNote=_migSave=_migAtz=false;
+    const mig=_migNote||_migSave;_migNote=_migSave=_migAtz=_migCont=false;
     SYNC.at=node.at;
     if(mig)persistNow(); // נתונים מגרסה קודמת הומרו לכללים הנוכחיים — נשלחים בחזרה
     else{persistNow(node.at);SYNC.dirty=0}
@@ -4868,7 +4906,7 @@ function syncPrevRestore(btn){
   if(!armTap('sync-prev',btn,ico('i-alert')+(SYNC.code?'לחץ שוב — תחזור ותישלח לכל המכשירים':'לחץ שוב לשחזור')))return;
   flushSave();
   const cat=_savedAt||Date.now(),cur=JSON.stringify(snapshot(cat));
-  _sGen++;SCHEDULES=[freshBase()];applyState(d);sortTr();pendingGen=null;_migNote=_migSave=_migAtz=false;
+  _sGen++;SCHEDULES=[freshBase()];applyState(d);sortTr();pendingGen=null;_migNote=_migSave=_migAtz=_migCont=false;
   persistNow();                  // גרסה חדשה — נשלחת לכל המכשירים
   syncKeepPrev(cur,cat,'here');  // החלפה הדדית — אפשר לחזור שוב
   syncRender();refresh();toast('הגרסה הקודמת שוחזרה');
@@ -5452,8 +5490,8 @@ function init(){
   loadState();
   chatLoad();
   if(_migNote){_migNote=false;_migSave=false;persistNow();setTimeout(()=>toast('נתוני 2024–2026 עודכנו לפי הסידורים המאומתים — כדאי להריץ שוב את מנוע ההוגנות',7000),700)}
-  else if(_migSave){_migSave=false;persistNow();const mk=_migAtz;if(mk)setTimeout(()=>toast(migRulesText(mk),6500),700)}
-  _migAtz=false;
+  else if(_migSave){_migSave=false;persistNow();const t=[_migAtz?migRulesText(_migAtz):'',_migCont?contMigText(_migCont):''].filter(Boolean).join(' ');if(t)setTimeout(()=>toast(t,t.length>140?11000:6500),700)}
+  _migAtz=_migCont=false;
   sortTr();
   shLoad();
   
