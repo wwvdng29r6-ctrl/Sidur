@@ -1217,7 +1217,9 @@ function whenTxt(d){
    מנוע הסבב — מחזור 21 יום, 3 משמרות
    ============================================================ */
 function mkVersion(v){v._eff=strip(pd(v.effectiveFrom));v._anchor=strip(pd(v.cycleStart));return v}
-const BASE_VERSION={id:'סידור 2026',effectiveFrom:'2026-01-04',cycleStart:'2026-05-31',pattern:[[0,2,5,6],[3],[1,4]],shifts:[{name:'א׳',off:14},{name:'ב׳',off:7},{name:'ג׳',off:0}],my:'ג׳'};
+// הסבב הבסיסי — ממשיך ברצף את סידור 2026 האמיתי (שבוע 27.12–2.1: א׳ בראשון-שלישי-שישי-שבת, ג׳ ברביעי, ב׳ בשני-חמישי),
+// ולכן 2027 ואילך ממשיכים את סדר הימים של 2026. (עד גרסה 10 א׳ ו־ג׳ היו הפוכות — 14 ו־0 — ו־2027 לא המשיך את 2026.)
+const BASE_VERSION={id:'סידור 2026',effectiveFrom:'2026-01-04',cycleStart:'2026-05-31',pattern:[[0,2,5,6],[3],[1,4]],shifts:[{name:'א׳',off:0},{name:'ב׳',off:7},{name:'ג׳',off:14}],my:'ג׳'};
 const freshBase=()=>mkVersion(JSON.parse(JSON.stringify(BASE_VERSION)));
 let SCHEDULES=[freshBase()];
 const jan1T=()=>new Date(TARGET_YEAR,0,1);
@@ -2320,6 +2322,7 @@ function migRulesText(mk){
   if(mk<7)R.push('חג של יומיים ומעלה נחשב כמו שבת');
   if(mk<8)R.push('אחרי שישי-שבת המשמרת שסגרה שבת עובדת יום אחד בשבוע שאחרי');
   if(mk<9)R.push('עד 12 משמרות בחודש לכל משמרת');
+  if(!R.length)return '';
   return (R.length>1?'כללים חדשים: ':'כלל חדש: ')+R.join(' · ')+'. הטיוטה עודכנה.';
 }
 // "משמרת ב׳: 13 משמרות במאי" — חודשים מעל 12 משמרות
