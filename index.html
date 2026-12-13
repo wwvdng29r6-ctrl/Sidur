@@ -513,6 +513,10 @@ svg.ic{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .dpk.set{color:var(--text)}
 .dpk input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px;border:0;margin:0}
 .addrow{display:flex;gap:8px;margin-top:10px}
+.abs-add{display:grid;grid-template-columns:1fr 1fr;gap:0 10px;margin-top:6px}
+.abs-add .abs-pre{grid-column:1/-1;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;margin:12px 0 2px}
+.abs-add .abs-pre input{width:18px;height:18px;accent-color:var(--olive)}
+.abs-add .btn{grid-column:1/-1;margin-top:10px}
 .addrow .inp{flex:1}
 .presets{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .pre{min-height:30px;padding:0 11px;border-radius:15px;background:var(--s3);border:1px solid var(--border2);font-size:11.5px;font-weight:700;color:var(--muted);transition:border-color .15s,color .15s,background .15s,transform .16s var(--ease-out)}
@@ -1576,6 +1580,29 @@ function applyPicksV3(y,a,holDay){
 // לחג או לסוף שבוע) נשבר: היום עובר למשמרת אחרת שעושה משמרת נוספת, ובתמורה היא מקבלת יום חופש לפני או אחרי —
 // ישירות, או דרך המשמרת השלישית. סה״כ הימים של כל משמרת לא משתנה, ובלוקי החג לא זזים.
 const NOBLK=-99999;
+// ---- טיולים ואילוצים (מגרסה 11): ימים שמשמרת לא עובדת — הימים עצמם, ובטיול גם היום שלפני (pre). כלל קשיח. ----
+// ABSENCES: [{id,s:'ב׳',from:'2027-9-5',to:'2027-9-7',name:'טיול יחידה',pre:1}] — נשמרים ומסונכרנים כמו שאר הנתונים
+const ABS_SEED=[{id:1,s:'ב׳',from:'2027-9-5',to:'2027-9-7',name:'טיול יחידה',pre:1},{id:2,s:'א׳',from:'2027-9-26',to:'2027-9-28',name:'טיול יחידה',pre:1}];
+const absSeed=()=>ABS_SEED.map(t=>Object.assign({},t));
+let ABSENCES=absSeed(),absSeq=3,_noBan=false;
+const absFirst=t=>addDays(pd(t.from),t.pre?-1:0);
+function sortAbs(){ABSENCES.sort((a,b)=>(pd(a.from)-pd(b.from))||(a.id-b.id))}
+// מפת הימים החסומים בשנה y: ביט לכל משמרת (null — אין)
+function banMask(y){
+  const N=daysIn(y),m=new Uint8Array(N),j1=new Date(y,0,1);let any=false;
+  for(const t of ABSENCES){const S=SHIFT_NAMES.indexOf(t.s);if(S<0)continue;for(let d=absFirst(t),e=pd(t.to);d<=e;d=addDays(d,1))if(d.getFullYear()===y){m[dayDiff(j1,d)]|=1<<S;any=true}}
+  return any?m:null;
+}
+const ISO_RE=/^\d{4}-\d{1,2}-\d{1,2}$/;
+const absOk=t=>!!t&&SHIFT_NAMES.includes(t.s)&&typeof t.from==='string'&&typeof t.to==='string'&&ISO_RE.test(t.from)&&ISO_RE.test(t.to)&&pd(t.to)>=pd(t.from)&&dayDiff(pd(t.from),pd(t.to))<=31;
+const absNorm=t=>({id:+t.id||0,s:t.s,from:isoOf(pd(t.from)),to:isoOf(pd(t.to)),name:String(t.name||'טיול יחידה').trim().slice(0,40)||'טיול יחידה',pre:t.pre?1:0});
+const banned=(rc,d,R)=>!!rc.ban&&R>=0&&d>=0&&d<rc.N&&((rc.ban[d]>>R)&1)===1;
+// האילוץ שבגללו משמרת S (אינדקס) לא עובדת ביום d (תאריך)
+const absOn=(d,S)=>ABSENCES.find(t=>t.s===SHIFT_NAMES[S]&&d>=absFirst(t)&&d<=pd(t.to))||null;
+function banOver(a,rc){const out=[];if(!rc.ban)return out;for(let i=0;i<rc.N;i++)if(a[i]>=0&&banned(rc,i,a[i]))out.push({i,S:a[i]});return out}
+// "משמרת ב׳ — טיול יחידה 5–7.9 (לא עובדת 4–7.9)"
+function absText(t){const s=pd(t.from),e=pd(t.to),f=absFirst(t);return 'משמרת '+t.s+' — '+t.name+' '+fmtDM(s)+(e>s?'–'+fmtDM(e):'')+(t.pre?' (לא עובדת '+fmtDM(f)+'–'+fmtDM(e)+')':'')}
+const banOverText=(y,l)=>l.map(o=>{const d=dayAt(y,o.i),t=absOn(d,o.S);return fmtDM(d)+' משמרת '+SHIFT_NAMES[o.S]+(t?' ('+t.name+')':'')}).join(' · ');
 function runCtx(y){
   const N=daysIn(y),j1=new Date(y,0,1),blk=new Int32Array(N).fill(NOBLK),wd=new Uint8Array(N);
   for(let i=0;i<N;i++){const d=dayAt(y,i);wd[i]=d.getDay();const h=HOL_MAP[holKey(d)];if(h&&!h.minor)blk[i]=dayDiff(j1,pd(h.startIso))}
@@ -1585,7 +1612,7 @@ function runCtx(y){
   // חודש של כל יום, ותחילת כל חודש (ms[12] = סוף השנה) — לכלל של עד 12 משמרות בחודש
   const mo=new Uint8Array(N),ms=new Int32Array(13);for(let i=0;i<N;i++)mo[i]=dayAt(y,i).getMonth();
   for(let m=0;m<12;m++)ms[m]=dayDiff(j1,new Date(y,m,1));ms[12]=N;
-  return{N,blk,wd,prev:pv?SHIFT_NAMES.indexOf(pv):-1,prevWd:d0.getDay(),wd0,pre,noWk:_rev5,mo,ms,noMo:_rulesRev<9};
+  return{N,blk,wd,prev:pv?SHIFT_NAMES.indexOf(pv):-1,prevWd:d0.getDay(),wd0,pre,noWk:_rev5,mo,ms,noMo:_rulesRev<9,ban:_noBan?null:banMask(y)};
 }
 // ---- עומס שבועי: משמרת עובדת לכל היותר 4 ימים בשבוע (ראשון עד שבת) ----
 const WEEK_MAX=4;
@@ -1600,8 +1627,8 @@ function monthOver(a,rc){
   for(let m=0;m<12;m++)for(let S=0;S<3;S++){const n=monthLoad(a,rc,m,S);if(n>MONTH_MAX)out.push({m,S,n})}
   return out;
 }
-// משמרת R יכולה לקבל את יום d בלי לעבור 4 ימים באותו שבוע ובלי לעבור 12 משמרות באותו חודש
-const weekRoom=(a,rc,d,R)=>(rc.noWk||weekLoad(a,rc,weekOf(rc,d),R)<WEEK_MAX)&&monthRoom(a,rc,d,R);
+// משמרת R יכולה לקבל את יום d בלי לעבור 4 ימים באותו שבוע ובלי לעבור 12 משמרות באותו חודש — ולא ביום שהיא בטיול
+const weekRoom=(a,rc,d,R)=>!banned(rc,d,R)&&(rc.noWk||weekLoad(a,rc,weekOf(rc,d),R)<WEEK_MAX)&&monthRoom(a,rc,d,R);
 function weekOver(a,rc){
   const out=[];if(rc.noWk)return out;
   const K=weekOf(rc,rc.N-1);
@@ -1610,6 +1637,7 @@ function weekOver(a,rc){
 }
 // רשימת שינויים [יום, ממשמרת, למשמרת] לא מעמיסה על אף משמרת יותר מ־4 ימים בשבועות שהיא נוגעת בהם
 function weekChOk(a,rc,ch){
+  if(rc.ban)for(const c of ch)if(banned(rc,c[0],c[2]))return false; // טיול/אילוץ — אף פעם לא
   const noMo=rc.noMo||!rc.mo;
   if(rc.noWk&&noMo)return true;
   for(const c of ch)a[c[0]]=c[2];
@@ -1829,6 +1857,60 @@ function applyPicks(y,a,rc,fz){
   }
   return out;
 }
+// טיול/אילוץ (מגרסה 11): בכל תקופה שבה משמרת חסומה (ימי הטיול והיום שלפני) הימים מתחלקים מחדש בין המשמרות שמותר להן —
+// יחידה אחרי יחידה (יום, שישי-שבת, בלוק חג), בתכנון דינמי: בלי רצף בתוך התקופה ובגבולות שלה, ועם כמה שפחות שינויים בימים
+// שלא היו של המשמרת שבטיול (סוף שבוע 20, בלוק חג 40, יום חול 4, יום נעול 1000). מי שקיבלה ימים מחזירה אותם בימים סמוכים
+// למי שחסרים לה — ישירות או דרך המשמרת השלישית; מה שלא חוזר כך — ימי האיזון מחזירים את הסה״כ ליעד.
+// הימים שעברו לא ננעלים: השלבים הבאים יכולים להעביר אותם בין המשמרות האחרות — אבל אף שלב לא מחזיר אותם למשמרת
+// שבטיול (weekRoom / weekChOk חוסמים).
+function applyBans(y,a,rc,fz){
+  const out={moved:0,list:[]};if(!rc.ban)return out;
+  const N=rc.N,lf=Uint8Array.from(fz),RUN=100;
+  const unitOf=i=>{
+    if(rc.blk[i]!==NOBLK){const u=[];for(let j=Math.max(0,rc.blk[i]);j<Math.min(N,rc.blk[i]+8);j++)if(rc.blk[j]===rc.blk[i])u.push(j);return u}
+    if(rc.wd[i]===5&&i+1<N&&rc.blk[i+1]===NOBLK&&a[i+1]===a[i])return[i,i+1];
+    if(rc.wd[i]===6&&i>0&&rc.blk[i-1]===NOBLK&&a[i-1]===a[i])return[i-1,i];
+    return[i];
+  };
+  for(let i=0;i<N;i++){
+    if(a[i]<0||!banned(rc,i,a[i]))continue;
+    const S=a[i];
+    let s=i,e=i;while(e+1<N&&banned(rc,e+1,S))e++;
+    s=Math.min(s,unitOf(s)[0]);{const u=unitOf(e);e=Math.max(e,u[u.length-1])}
+    const U=[];for(let j=s;j<=e;){const u=unitOf(j).filter(x=>x>=j&&x<=e);U.push(u);j=u[u.length-1]+1}
+    const K=U.length,INF=1e9,dp=[],bk=[];
+    const uc=(u,c)=>{
+      if(u.some(j=>banned(rc,j,c)))return INF;
+      let k=0;for(const j of u)if(a[j]!==c)k+=a[j]===S&&banned(rc,j,S)?1:fz[j]?1000:rc.blk[j]!==NOBLK?40:(rc.wd[j]===5||rc.wd[j]===6)?20:4;
+      if(!rc.noWk){const add=u.filter(j=>a[j]!==c).length;if(add&&weekLoad(a,rc,weekOf(rc,u[0]),c)+add>WEEK_MAX)k+=50}
+      return k;
+    };
+    const L=s>0?a[s-1]:rc.prev,R=e+1<N?a[e+1]:-1,lOk=s>0&&runOk(rc,s-1),rOk=e+1<N&&runOk(rc,e);
+    for(let k=0;k<K;k++){
+      dp.push([INF,INF,INF]);bk.push([-1,-1,-1]);
+      for(let c=0;c<3;c++){
+        let base=uc(U[k],c);if(base>=INF)continue;
+        if(k===0){if(c===L&&!lOk)base+=RUN;dp[k][c]=base;}
+        else for(let p=0;p<3;p++){const v=dp[k-1][p]+base+(p===c?RUN:0);if(v<dp[k][c]){dp[k][c]=v;bk[k][c]=p}}
+        if(k===K-1&&c===R&&!rOk&&dp[k][c]<INF)dp[k][c]+=RUN;
+      }
+    }
+    let c=-1,bv=INF;for(let q=0;q<3;q++)if(dp[K-1][q]<bv){bv=dp[K-1][q];c=q}
+    if(c<0){i=e;continue}
+    const col=new Array(K);for(let k=K-1;k>=0;k--){col[k]=c;c=bk[k][c]}
+    const ch=[],gain=[0,0,0];
+    U.forEach((u,k)=>{for(const j of u)if(a[j]!==col[k]){ch.push([j,a[j],col[k]]);if(a[j]>=0)gain[a[j]]--;gain[col[k]]++;a[j]=col[k];lf[j]=1}});
+    const give=[],mid=(s+e)>>1;
+    for(let g=0;g<12;g++){
+      const G=[0,1,2].find(x=>gain[x]>0),Lo=[0,1,2].find(x=>gain[x]<0);if(G===undefined||Lo===undefined)break;
+      const tr=transfer(a,rc,lf,G,Lo,mid,28);if(!tr)break;
+      applyCh(a,lf,tr.ch);give.push(...tr.ch);gain[G]--;gain[Lo]++;
+    }
+    out.moved+=ch.filter(z=>z[1]===S).length;out.list.push({S,s,e,ch,give});
+    i=e;
+  }
+  return out;
+}
 // ---- סופי שבוע (שישי-שבת) ----
 // סוף שבוע = שישי ושבת יחד, ושייך לשנה של יום השישי. חג שנופל בשישי-שבת נספר כסוף שבוע של המשמרת שעושה אותו.
 // מטרה: מספר סופי שבוע שווה לכל משמרת (הפרש של אחד לכל היותר — את העודף מקבלת המשמרת שעשתה הכי מעט סופי שבוע
@@ -1900,12 +1982,14 @@ function wkInfo(wc,ownerAt){
 // חג ושבת באותו שבוע: סוף שבוע אצל משמרת שעושה חג של יומיים ומעלה באותו שבוע (ראשון–חמישי) עולה 400 — כמו שבת נוספת.
 // אחרי שישי-שבת (מגרסה 8): משמרת סוף השבוע עובדת יום אחד בשבוע שאחריו. סוף שבוע שעובר למשמרת אחרת יכול לקחת איתו
 // החלפה: יום חול של המשמרת החדשה בשבוע שאחרי עובר למשמרת שמסרה את סוף השבוע (עולה 3). כל יום נוסף בשבוע שאחרי עולה 12.
-const WK_MOVE=4,WK_DAY=3,WK_CONSEC=60,WK_CONSEC_HOL=150,WK_SPREAD=100,WK_HIST=6,WK_RUN=10,WK_RUN_HARD=400,WK_HOL_WEEK=400,WK_AFTER=12,WK_B=5;
+// טיול/אילוץ (מגרסה 11): סוף שבוע שנשאר אצל משמרת שלא יכולה לעבוד בו עולה WK_BAN — כך הוא תמיד עובר.
+const WK_MOVE=4,WK_DAY=3,WK_CONSEC=60,WK_CONSEC_HOL=150,WK_SPREAD=100,WK_HIST=6,WK_RUN=10,WK_RUN_HARD=400,WK_HOL_WEEK=400,WK_AFTER=12,WK_B=5,WK_BAN=1e6;
 function fixWeekends(a,rc,fz,wc){
   const L=wc.L,W=L.length,N=rc.N,base=[0,0,0],opts=[];
   const own=d=>d<0?rc.prev:d<N?a[d]:-1,wdOk=d=>d>=1&&d<=N-2&&rc.blk[d]===NOBLK&&!fz[d];
   for(let j=0;j<W;j++){
     const{f,fixed}=L[j],S=a[f];let c0=0;
+    if(S>=0&&(banned(rc,f,S)||banned(rc,f+1,S)))c0+=WK_BAN;
     if(S>=0&&!fixed)for(const d of [f-1,f+2])if(own(d)===S)c0+=wdOk(d)?WK_RUN:WK_RUN_HARD;
     // שבוע עמוס שאי אפשר להקל בו בימי חול (למשל בלוק חג באמצע השבוע + סוף השבוע) — סוף השבוע צריך לעבור
     if(S>=0&&!fixed&&!rc.noWk){
@@ -2088,14 +2172,14 @@ function fixAfterWeekends(a,rc,L,lock,loose){
 function planOf(y){
   const c=_plans[y];
   if(c&&c.dv===_dv)return c;
-  const{a}=formulaArr(y),rc=runCtx(y),fz=new Uint8Array(a.length),pk=applyPicks(y,a,rc,fz),wc=wkCtx(y),wk=fixWeekends(a,rc,fz,wc),cnt=[0,0,0];
+  const{a}=formulaArr(y),rc=runCtx(y),fz=new Uint8Array(a.length),pk=applyPicks(y,a,rc,fz),bn=applyBans(y,a,rc,fz),wc=wkCtx(y),wk=fixWeekends(a,rc,fz,wc),cnt=[0,0,0];
   for(let i=0;i<a.length;i++)if(a[i]>=0)cnt[a[i]]++;
   const past=pastTotals(y),f=balanceTarget(cnt,SHIFT_NAMES.map(n=>past.sum[n]));
   const aw0=fixAfterWeekends(a,rc,wc.L,fz,true); // אחרי שישי-שבת — לפני ימי האיזון, שמחזירים את הסה״כ ליעד
   const{bal:balI,rf,wf,mf}=balanceAndRuns(a,rc,fz,balanceSlots(y),f),bal=balToIso(y,balI);
   const lock=new Uint8Array(a.length);balI.forEach(b=>lock[b.i]=1);
   const aw=fixAfterWeekends(a,rc,wc.L,lock);aw.fixes.push(...aw0.fixes);
-  return(_plans[y]={dv:_dv,map:arrToMap(y,a),bal,past,f,picks:pk.list,runFix:rf.fixes,runLeft:rf.left,weekFix:wf.fixes,weekLeft:wf.left,monthFix:mf.fixes.length,monthOver:monthOver(a,rc),wk:{moves:wk.moves,cnt:wk.cnt,consec:wk.consec,holWeek:wk.holWeek,after:awOver(a,rc,wc.L),afterFix:aw.fixes.length,hist:wc.hist,years:wc.years}});
+  return(_plans[y]={dv:_dv,map:arrToMap(y,a),bal,past,f,picks:pk.list,runFix:rf.fixes,runLeft:rf.left,weekFix:wf.fixes,weekLeft:wf.left,monthFix:mf.fixes.length,monthOver:monthOver(a,rc),bans:bn.list,banOver:banOver(a,rc),wk:{moves:wk.moves,cnt:wk.cnt,consec:wk.consec,holWeek:wk.holWeek,after:awOver(a,rc,wc.L),afterFix:aw.fixes.length,hist:wc.hist,years:wc.years}});
 }
 // טיוטה מהנוסחה — בלוק חג משובץ כולו למשמרת שפותחת אותו, ואחר כך ימי איזון
 function genDraft(){return Object.assign({},planOf(TARGET_YEAR).map)}
@@ -2107,7 +2191,7 @@ function draftStats(){
   forTarget((d,k)=>{total++;const v=map[k]||null;if(!v)gaps++;else if(v in cnt)cnt[v]++;if(v!==(base[k]||null))edits++});
   const y=TARGET_YEAR,arr=new Int8Array(daysIn(y)),rc=runCtx(y);for(let i=0;i<arr.length;i++){const v=map[isoOf(dayAt(y,i))];arr[i]=v?SHIFT_NAMES.indexOf(v):-1}
   return{cnt,gaps,edits,total,base,map,spread:spreadOf(cnt),bal:planOf(TARGET_YEAR).bal.filter(b=>map[b.iso]===b.to),runs:badPairs(arr,rc).length,
-    wkOver:weekOver(arr,rc).map(o=>({S:SHIFT_NAMES[o.S],n:o.n,range:weekRange(y,rc,o.k)})),moOver:monthOver(arr,rc),wk:wkOfMap(y,map)};
+    wkOver:weekOver(arr,rc).map(o=>({S:SHIFT_NAMES[o.S],n:o.n,range:weekRange(y,rc,o.k)})),moOver:monthOver(arr,rc),banOver:banOver(arr,rc),wk:wkOfMap(y,map)};
 }
 // ימי האיזון שבתוקף בשנה מסוימת (Map: תאריך → {from,to})
 let APPROVED_BAL={};
@@ -2160,9 +2244,9 @@ function evalPlan(segs,nSwaps,ctx,lbOnly){
   const{N,bsT,dd,wd,pat,hIdx,hh,slots}=ctx;
   const duty=i=>{let s=sg[0];for(const x of sg)if(bsT[i]>=x.t)s=x;for(let n=0;n<3;n++){let fr=(dd[i]-s.o[n])%21;if(fr<0)fr+=21;if(pat[(fr/7)|0][wd[i]])return n}return -1};
   const a=new Int8Array(N);for(let i=0;i<N;i++)a[i]=duty(i);
-  const at=i=>i>=0&&i<N?a[i]:-1,nat=hIdx.map(at),fz=new Uint8Array(N),pk=applyPicks(TARGET_YEAR,a,ctx.rc,fz);
-  // בחירה ידנית שלא יוצאת בסבב עולה 15 ליום — המנוע מעדיף תוכנית שבה היא יוצאת בסבב בלי החלפה
-  let pen=nSwaps*8+pk.moved*15;const counts={'א׳':0,'ב׳':0,'ג׳':0},rows=[];
+  const at=i=>i>=0&&i<N?a[i]:-1,nat=hIdx.map(at),fz=new Uint8Array(N),pk=applyPicks(TARGET_YEAR,a,ctx.rc,fz),bn=applyBans(TARGET_YEAR,a,ctx.rc,fz);
+  // בחירה ידנית שלא יוצאת בסבב עולה 15 ליום — המנוע מעדיף תוכנית שבה היא יוצאת בסבב בלי החלפה. יום טיול שצריך להעביר — 4
+  let pen=nSwaps*8+pk.moved*15+bn.moved*4;const counts={'א׳':0,'ב׳':0,'ג׳':0},rows=[];
   HOLIDAYS.forEach((h,i)=>{
     const{p1,p2,p3}=hh[i],ix=at(hIdx[i]),nu=ix>=0?SHIFT_NAMES[ix]:null,w=h.dur/24;
     if(nu in counts)counts[nu]+=w;
@@ -2182,10 +2266,10 @@ function evalPlan(segs,nSwaps,ctx,lbOnly){
   const aw=fixAfterWeekends(a,ctx.rc,ctx.wk.L,awLock),awLeft=awOver(a,ctx.rc,ctx.wk.L);aw.fixes.push(...aw0.fixes);pen+=aw.fixes.length*2+awLeft.length*AW_PEN;
   const c=[0,0,0];for(let i=0;i<N;i++)if(a[i]>=0)c[a[i]]++;
   const sp=Math.max(c[0],c[1],c[2])-Math.min(c[0],c[1],c[2]),reached=c[0]===f[0]&&c[1]===f[1]&&c[2]===f[2];
-  const mo=monthOver(a,ctx.rc);
-  pen+=bal.length*12+(reached&&sp<=1?0:100000)+mo.length*100000; // 13 משמרות בחודש — פסול, כמו סה״כ לא מאוזן
+  const mo=monthOver(a,ctx.rc),bo=banOver(a,ctx.rc);
+  pen+=bal.length*12+(reached&&sp<=1?0:100000)+mo.length*100000+bo.length*100000; // 13 משמרות בחודש או עבודה בטיול — פסול, כמו סה״כ לא מאוזן
   const cum={};SHIFT_NAMES.forEach((n,k)=>cum[n]=ctx.past[k]+c[k]);
-  return{pen,counts,rows,a,balI:bal,picks:pk.list,runFix:rf.fixes,runLeft:rf.left,weekFix:wf.fixes,weekLeft:wf.left,monthOver:mo,wk:{moves:wk.moves,cnt:wk.cnt,consec:wk.consec,holWeek:wk.holWeek,after:awLeft,afterFix:aw.fixes.length,hist:ctx.wk.hist,years:ctx.wk.years},tot:{'א׳':c[0],'ב׳':c[1],'ג׳':c[2]},sp,reached,cum,cumSp:spreadOf(cum)};
+  return{pen,counts,rows,a,balI:bal,picks:pk.list,runFix:rf.fixes,runLeft:rf.left,weekFix:wf.fixes,weekLeft:wf.left,monthOver:mo,bans:bn.list,banOver:bo,wk:{moves:wk.moves,cnt:wk.cnt,consec:wk.consec,holWeek:wk.holWeek,after:awLeft,afterFix:aw.fixes.length,hist:ctx.wk.hist,years:ctx.wk.years},tot:{'א׳':c[0],'ב׳':c[1],'ג׳':c[2]},sp,reached,cum,cumSp:spreadOf(cum)};
 }
 function engineCtx(bp){
   const y=TARGET_YEAR,N=daysIn(y),anchor=contAnchor(),j1=new Date(y,0,1);
@@ -2247,6 +2331,7 @@ function validatePlan(plan){
   if(plan.weekLeft)issues.push(plan.weekLeft===1?'שבוע אחד שבו משמרת עובדת יותר מ־4 ימים':plan.weekLeft+' שבועות שבהם משמרת עובדת יותר מ־4 ימים');
   if(plan.wk){const c=plan.wk.cnt,s=Math.max(...c)-Math.min(...c);if(s>1)issues.push('סופי שבוע לא מאוזנים — פער של '+s)}
   if(plan.monthOver&&plan.monthOver.length)issues.push(monthOverText(plan.monthOver));
+  if(plan.banOver&&plan.banOver.length)issues.push('עבודה בימי טיול: '+banOverText(TARGET_YEAR,plan.banOver));
   if(plan.wk&&plan.wk.holWeek&&plan.wk.holWeek.length){const n=plan.wk.holWeek.length;issues.push(n===1?'משמרת עם חג ושבת באותו שבוע':n+' פעמים משמרת עם חג ושבת באותו שבוע')}
   plan.rows.forEach(x=>{if(x.nu===x.p1)issues.push(x.h.name+': משמרת '+x.nu+' שנתיים ברצף')});
   return{ok:!issues.length,checked,gaps,issues};
@@ -2275,8 +2360,11 @@ function migRulesText(mk){
   if(mk<7)R.push('חג של יומיים ומעלה נחשב כמו שבת');
   if(mk<8)R.push('אחרי שישי-שבת המשמרת שסגרה שבת עובדת יום אחד בשבוע שאחרי');
   if(mk<9)R.push('עד 12 משמרות בחודש לכל משמרת');
+  if(mk<11&&ABSENCES.length)R.push('טיולים — לא עובדים בימי הטיול וביום שלפני ('+ABSENCES.map(t=>t.s+' '+fmtDM(pd(t.from))+'–'+fmtDM(pd(t.to))).join(', ')+')');
   if(!R.length)return '';
-  return (R.length>1?'כללים חדשים: ':'כלל חדש: ')+R.join(' · ')+'. הטיוטה עודכנה.';
+  // סידור שכבר אושר לא משתנה במעבר — אם הוא משבץ משמרת בזמן טיול, צריך לאשר את הטיוטה מחדש
+  const ap=mk<11&&approvedOf(TARGET_YEAR),rc=ap&&runCtx(TARGET_YEAR),apBad=ap&&banOver(Int8Array.from({length:rc.N},(_,i)=>SHIFT_NAMES.indexOf(ap[isoOf(dayAt(TARGET_YEAR,i))]||'')),rc).length;
+  return (R.length>1?'כללים חדשים: ':'כלל חדש: ')+R.join(' · ')+'. הטיוטה עודכנה.'+(apBad?' הסידור שכבר אושר לא שונה ומשבץ משמרת בזמן טיול — צריך לאשר את הטיוטה מחדש.':'');
 }
 // "משמרת ב׳: 13 משמרות במאי" — חודשים מעל 12 משמרות
 const monthOverText=l=>l.map(o=>'משמרת '+(typeof o.S==='number'?SHIFT_NAMES[o.S]:o.S)+': '+o.n+' משמרות ב'+MONTHS[o.m]).join(' · ')+' (המותר: עד 12 בחודש)';
@@ -2299,14 +2387,15 @@ const STORE_KEY='sidur-avoda-v1';
 // 8 = אחרי שישי-שבת המשמרת שסגרה שבת עובדת יום אחד בשבוע שאחרי (כלל רך) · חגי העדות לא נכנסים לכללי סופי השבוע
 // 9 = בשום מצב לא 13 משמרות בחודש לאותה משמרת (עד 12) — כלל קשיח, וטיוטה עם חודש כזה לא מאושרת
 // 10 = הסבב ממשיך ברצף את סידור 2026 (שבוע 27.12–2.1 כמו בסידור) — הטיוטה ותוכנית המנוע נבנות מחדש על הסדר הזה
-const DATA_REV=10;let _migNote=false,_migSave=false,_migAtz=false,_migCont=false;
+// 11 = טיולים ואילוצים: משמרת לא עובדת בימי הטיול וביום שלפני (כלל קשיח) · ב׳ 5–7.9.2027 · א׳ 26–28.9.2027
+const DATA_REV=11;let _migNote=false,_migSave=false,_migAtz=false,_migCont=false;
 let _saveT=null,_savedAt=null;
 // at: זמן השמירה. נתונים שהגיעו מהסנכרון נשמרים עם הזמן שלהם, כדי שלא ייראו כשינוי חדש של המכשיר הזה.
 function snapshot(at){
   return{app:'sidur-avoda',v:2,dataRev:DATA_REV,
     schedules:SCHEDULES.map(v=>({id:v.id,effectiveFrom:isoOf(v._eff),cycleStart:isoOf(v._anchor),pattern:v.pattern,shifts:v.shifts,my:v.my})),
     approved:APPROVED,approvedBal:APPROVED_BAL,draftMap:curDraft(),draftYear:curDraft()?TARGET_YEAR:null,draftPins:curDraft()&&DRAFT_PINS?[...DRAFT_PINS]:null,holLocks:HOL_LOCKS,holLocksYear:TARGET_YEAR,histEdits:HIST_EDITS,totEdits:TOT_EDITS,
-    trainings:TRAININGS,trainSeq,savedAt:at||Date.now()};
+    trainings:TRAININGS,trainSeq,absences:ABSENCES,absSeq,savedAt:at||Date.now()};
 }
 function persistNow(at){_saveT=null;const s=snapshot(at);_savedAt=s.savedAt;try{localStorage.setItem(STORE_KEY,JSON.stringify(s))}catch(e){}if(!at)syncLocal();shSoon()}
 function saveState(){bumpData();clearTimeout(_saveT);_saveT=setTimeout(()=>persistNow(),250)}
@@ -2335,6 +2424,9 @@ function applyState(d){
   if(isObj(d.histEdits))Object.keys(d.histEdits).forEach(y=>{const e=d.histEdits[y];if(!isObj(e))return;const o={};Object.keys(e).forEach(n=>{if(SHIFT_NAMES.includes(e[n]))o[n]=e[n]});if(Object.keys(o).length)HIST_EDITS[+y]=o});
   TOT_EDITS={};
   if(isObj(d.totEdits))Object.keys(d.totEdits).forEach(y=>{const e=d.totEdits[y];if(!isObj(e))return;const o={};SHIFT_NAMES.forEach(n=>{const v=e[n];if(typeof v==='number'&&isFinite(v)&&v>=0&&v<=366)o[n]=Math.round(v)});if(Object.keys(o).length)TOT_EDITS[+y]=o});
+  // טיולים: נתונים מגרסה 10 ומטה (בלי השדה) מקבלים את הטיולים הידועים (ב׳ 5–7.9, א׳ 26–28.9.2027)
+  ABSENCES=Array.isArray(d.absences)?d.absences.filter(absOk).map(absNorm):absSeed();sortAbs();
+  absSeq=Math.max(typeof d.absSeq==='number'?d.absSeq:1,1,...ABSENCES.map(t=>t.id+1));
   bumpData();
   if((+d.dataRev||0)<DATA_REV)migrateVerified(+d.dataRev||0);
   TRAININGS=Array.isArray(d.trainings)?d.trainings.filter(t=>t&&t.name&&t.date).map(t=>{const o={id:+t.id||0,name:String(t.name).slice(0,40),date:isoOf(pd(t.date))};if(typeof t.g==='string'&&/^[A-Za-z0-9]{2,40}$/.test(t.g))o.g=t.g;if(SHIFT_NAMES.includes(t.s))o.s=t.s;if(t.p)o.p=1;return o}):[];
@@ -2350,6 +2442,7 @@ function migrateVerified(rev){
   if(!m&&cont)_migCont=contRebase();
   if(m){
     const m0=Object.assign({},m);
+    _noBan=rev<11;bumpData(); // עד גרסה 10 הטיוטה נבנתה בלי טיולים — הבסיס הישן מחושב בלעדיהם
     // עד גרסה 5: עצמאות 24 שעות ובלי מגבלה שבועית — הבסיס הישן מחושב לפי הכללים של אז
     legacyRev5(true);
     // הבסיס הישן: נוסחה + ימי איזון (עד גרסה 2), או נוסחה + בחירות ידניות בשיטה הקודמת + ימי איזון (גרסה 3)
@@ -2370,6 +2463,7 @@ function migrateVerified(rev){
     // גרסאות 6–7: אותה תוכנית לפי הכללים של אז (6 — בלי חג ושבת באותו שבוע; 7 — בלי יום אחד אחרי שישי-שבת)
     if(!wasBase&&rev>=6){legacyRules(rev);wasBase=diffCount(m,planOf(y).map)===0;if(!wasBase)draftPins();legacyRules()}
     if(!wasBase&&rev<6){legacyRev5(true);draftPins();legacyRev5(false)}
+    _noBan=false;bumpData();
     // עד גרסה 9: הסבב לא המשיך את 2026 — עוברים לסבב שממשיך אותו (תוכנית מנוע שנבנתה על הסבב הישן מבוטלת)
     if(cont){_migCont=contRebase();if(!wasBase){_migCont.pins=rebaseDraft(m0,draftPins());_migCont.edited=true}}
     if(wasBase)newDraft();else draftRulesFix();
@@ -2422,7 +2516,7 @@ function draftRulesFix(){
       if(S>=0){for(const i of [s,e]){x.fz[i]=1;x.a[i]=S}chatCompensate(x,s);act=true}
     }
   }
-  if(!act&&!weekOver(x.a,x.rc).length)return 0;
+  if(!act&&!weekOver(x.a,x.rc).length&&!banOver(x.a,x.rc).length)return 0;
   chatSettle(x);
   let n=0;for(let i=0;i<x.N;i++)if(x.a[i]!==x.a0[i]){m[isoOf(dayAt(x.y,i))]=x.a[i]>=0?SHIFT_NAMES[x.a[i]]:null;n++}
   bumpData();return n;
@@ -2883,6 +2977,7 @@ function renderNext(keep){
     ${ds.runs?`<div class="note amber" style="margin:12px 0 0">${ico('i-alert')}<div><b>${ds.runs===1?'רצף עבודה אחד':ds.runs+' רצפי עבודה'} בטיוטה</b><span>משמרת עובדת יומיים ברצף שלא בשישי-שבת ולא בחג. הפעלת המנוע מתקנת את זה.</span></div></div>`:''}
     ${ds.wk.consec.length?`<div class="note amber" style="margin:12px 0 0">${ico('i-alert')}<div><b>${ds.wk.consec.length===1?'משמרת עם שני סופי שבוע ברצף':ds.wk.consec.length+' פעמים משמרת עם שני סופי שבוע ברצף'}</b><span>${esc(ds.wk.consec.map(c=>wkConsecText(TARGET_YEAR,c)).join(' · '))}</span></div></div>`:''}
     ${ds.moOver.length?`<div class="note red" style="margin:12px 0 0">${ico('i-alert')}<div><b>${ds.moOver.length===1?'חודש עם יותר מ־12 משמרות למשמרת':ds.moOver.length+' חודשים עם יותר מ־12 משמרות למשמרת'}</b><span>${esc(monthOverText(ds.moOver))}. אי אפשר לאשר כך — הפעלת המנוע מתקנת, ובטיוטה שנערכה ידנית — בצ׳אט: "תתקן חודשים".</span></div></div>`:''}
+    ${ds.banOver.length?`<div class="note red" style="margin:12px 0 0">${ico('i-alert')}<div><b>${ds.banOver.length===1?'משמרת משובצת ביום של טיול':ds.banOver.length+' ימים שבהם משמרת משובצת בזמן טיול'}</b><span>${esc(banOverText(TARGET_YEAR,ds.banOver))} — המשמרת לא עובדת בימי הטיול וביום שלפני. אי אפשר לאשר כך; הפעלת המנוע או "איפוס לפי הנוסחה" מתקנים.</span></div></div>`:''}
     ${ds.wk.holWeek.length?`<div class="note amber" style="margin:12px 0 0">${ico('i-alert')}<div><b>${ds.wk.holWeek.length===1?'משמרת עם חג ושבת באותו שבוע':ds.wk.holWeek.length+' פעמים משמרת עם חג ושבת באותו שבוע'}</b><span>${esc(ds.wk.holWeek.map(c=>wkHolText(TARGET_YEAR,c)).join(' · '))} — חג של יומיים ומעלה נחשב כמו שבת. הפעלת המנוע מתקנת את זה, ובטיוטה שנערכה ידנית — בצ׳אט: "תאזן סופי שבוע".</span></div></div>`:''}
     ${ds.wkOver.length?`<div class="note amber" style="margin:12px 0 0">${ico('i-alert')}<div><b>${ds.wkOver.length===1?'שבוע אחד עם יותר מ־4 ימי עבודה למשמרת':ds.wkOver.length+' שבועות עם יותר מ־4 ימי עבודה למשמרת'}</b><span>${esc(ds.wkOver.map(o=>'משמרת '+o.S+': '+o.range+' ('+o.n+' ימים)').join(' · '))} — המותר: עד 4 ימים בשבוע (ראשון עד שבת). בצ׳אט: "תתקן שבועות עמוסים".</span></div></div>`:''}
     <div class="row-btns" style="margin-top:14px"><button class="btn btn-ok" id="dwApprove" data-act="draft-approve" ${appr&&!pend?'disabled':''}>${ico('i-check')}${appr&&!pend?'אושר':'אישור והחלה על הלוח'}</button><button class="btn btn-gh" id="dwReset" data-act="draft-reset">${ico('i-undo')}איפוס לפי הנוסחה</button></div></div>`;
@@ -2890,6 +2985,7 @@ function renderNext(keep){
     <p class="cp">בוחן ${CAND_COUNT} תרחישים של החלפות מקצב: כל חג עובר למשמרת שלא עבדה אותו הכי הרבה זמן ב־3 השנים האחרונות, וסה״כ הימים נשמר בהפרש של יום אחד לכל היותר — בעזרת ימי איזון כשצריך. נקודת ההתחלה: הסבב ממשיך ברצף את סדר הימים של ${TARGET_YEAR-1} (${fmtDM(jan1T())} אצל משמרת ${formulaShift(jan1T())||'—'}).</p>
     ${plan.applied?`<div class="note steel">${ico('i-info')}<div><b>תוכנית המנוע פעילה בטיוטה</b><span>${plan.swaps?plan.swaps+' החלפות מקצב מתוכננות':'ללא החלפות מקצב'}</span></div></div>`:''}
     <div class="row-btns"><button class="btn btn-ok" data-act="gen-run">${ico('i-zap')}הפעלת המנוע</button>${plan.applied?`<button class="btn btn-gh" id="planUndo" data-act="plan-undo">${ico('i-undo')}חזרה לסבב הבסיסי</button>`:''}</div></div>`;
+  h+=absCard();
   h+=`<div class="card c-12"><div class="ch"><span class="ibox olive">${ico('i-chat')}</span><h3>תיקון בצ׳אט</h3><div class="end">${aiCfg()?`<button class="badge ok pv-badge" data-act="chat-ai" aria-label="חיבור הצ׳אט — מחובר">${aiChain().map(c=>pvIco(c.prov,'sm')).join('')}מחובר</button>`:`<button class="btn btn-gh btn-sm" data-act="chat-ai">${ico('i-key')}חיבור צ׳אט חכם</button>`}</div></div>
     <button class="chat-open" data-act="chat-open"><span>כתוב מה לא בסדר בסידור — והוא יתוקן אוטומטית</span>${ico('i-send')}</button>
 </div>`;
@@ -2934,10 +3030,55 @@ function renderNext(keep){
   v.innerHTML=h;
   if(sl!=null){const s2=$('#dwScroll');if(s2)s2.scrollLeft=sl}
 }
+// טיולים ואילוצים — רשימה, הוספה ומחיקה
+function absCard(){
+  const y=TARGET_YEAR,rows=ABSENCES.map(t=>{
+    const s=pd(t.from),e=pd(t.to),f=absFirst(t),past=e<TODAY;
+    return `<div class="tr-row${past?' past':''}"><span class="tr-open"><span class="tr-b"><b>${t.s}</b><span>משמרת</span></span><span class="tr-t"><b>${esc(t.name)} · ${fmtDM(s)}${e>s?'–'+fmtDM(e):''}.${e.getFullYear()}</b><span>${t.pre?'לא עובדת '+dayName(f)+' '+fmtDM(f)+' עד '+dayName(e)+' '+fmtDM(e)+' — כולל היום שלפני':'לא עובדת בימים האלה'}</span></span></span><button class="xb" data-act="abs-del" data-absid="${t.id}" aria-label="מחיקת ${esc(t.name)} של משמרת ${t.s}">${ico('i-trash')}</button></div>`;
+  }).join('');
+  return `<div class="card c-12"><div class="ch"><span class="ibox indigo">${ico('i-flag')}</span><h3>טיולים ואילוצים</h3><span class="meta num">${ABSENCES.length}</span></div>
+    <p class="cp">בטיול המשמרת לא עובדת בימי הטיול וביום שלפני. המנוע, הצ׳אט והעריכה הידנית לא משבצים אותה בימים האלה, והיא מקבלת ימים בחזרה לפני או אחרי. טיוטה שמשבצת אותה בהם לא מאושרת.</p>
+    ${rows||'<div class="empty">אין טיולים שמורים</div>'}
+    <div class="abs-add">
+      <div><label class="fl" for="absS">משמרת</label><select class="inp" id="absS">${SHIFT_NAMES.map(n=>`<option value="${n}">משמרת ${n}</option>`).join('')}</select></div>
+      <div><label class="fl" for="absName">שם</label><input class="inp" id="absName" type="text" maxlength="40" value="טיול יחידה" autocomplete="off"></div>
+      <div><label class="fl" for="absFrom">מתאריך</label><input class="inp" id="absFrom" type="date" min="${y}-01-01" max="${y}-12-31"></div>
+      <div><label class="fl" for="absTo">עד תאריך</label><input class="inp" id="absTo" type="date" min="${y}-01-01" max="${y}-12-31"></div>
+      <label class="abs-pre"><input type="checkbox" id="absPre" checked> גם היום שלפני לא עובדים</label>
+      <button class="btn btn-ok" data-act="abs-add">${ico('i-plus')}הוספת טיול</button>
+    </div></div>`;
+}
+// אחרי שינוי ברשימה: טיוטה שלא נערכה נבנית מחדש; טיוטה שנערכה — רק הימים שנפגעו זזים (עם ימי החזר)
+function absApply(wasBase){
+  bumpData();
+  if(curDraft()){
+    if(wasBase)newDraft();
+    else{const x=chatCtx();chatSettle(x);for(let i=0;i<x.N;i++)if(x.a[i]!==x.a0[i])DRAFT_MAP[isoOf(dayAt(x.y,i))]=x.a[i]>=0?SHIFT_NAMES[x.a[i]]:null;bumpData()}
+  }
+  saveState();refresh();
+}
+function absAdd(){
+  const v=id=>{const e=$('#'+id);return e?e.value:''},S=v('absS'),fr=v('absFrom'),to=v('absTo')||fr,pre=!!($('#absPre')||{}).checked;
+  if(!SHIFT_NAMES.includes(S)){toast('יש לבחור משמרת');return}
+  if(!fr){toast('יש לבחור תאריך התחלה');return}
+  const t=absNorm({id:absSeq,s:S,from:fr,to,name:v('absName'),pre});
+  if(!absOk(t)){toast(pd(t.to)<pd(t.from)?'תאריך הסיום לפני תאריך ההתחלה':'עד חודש אחד בכל טיול');return}
+  if(ABSENCES.some(z=>z.s===t.s&&z.from===t.from&&z.to===t.to)){toast('הטיול הזה כבר שמור');return}
+  const wb=draftIsBase();absSeq++;ABSENCES.push(t);sortAbs();absApply(wb);
+  toast('נשמר: '+absText(t));
+}
+function absDel(el){
+  const id=+el.dataset.absid,t=ABSENCES.find(z=>z.id===id);if(!t)return;
+  if(!armTap('abs'+id,el,ico('i-trash'))){toast('לחץ שוב למחיקה');return}
+  const wb=draftIsBase();ABSENCES=ABSENCES.filter(z=>z.id!==id);absApply(wb);
+  toast('נמחק: '+t.name+' של משמרת '+t.s+(wb?' — הטיוטה נבנתה מחדש':''));
+}
 function cycleDraftDay(iso){
   if(!curDraft())newDraft();
-  const cur=DRAFT_MAP[iso]||null,pins=draftPins();
-  DRAFT_MAP[iso]=cur==='א׳'?'ב׳':cur==='ב׳'?'ג׳':cur==='ג׳'?null:'א׳';
+  const cur=DRAFT_MAP[iso]||null,pins=draftPins(),d=pd(iso),seq=['א׳','ב׳','ג׳',null];
+  // משמרת בטיול (או ביום שלפני) מדולגת
+  let k=seq.indexOf(cur);for(let g=0;g<4;g++){k=(k+1)%4;const v=seq[k];if(!v||!absOn(d,SHIFT_NAMES.indexOf(v)))break}
+  DRAFT_MAP[iso]=seq[k];
   if((DRAFT_MAP[iso]||null)===(planOf(TARGET_YEAR).map[iso]||null))pins.delete(iso);else pins.add(iso);
   saveState();renderNext(true);renderBell();
 }
@@ -2949,6 +3090,8 @@ function draftApprove(btn){
   const ds=draftStats(),w=[];
   // עד 12 משמרות בחודש — בשום מצב: טיוטה עם חודש של 13 לא מאושרת
   if(ds.moOver.length){disarm('draft-approve');toast('אי אפשר לאשר: '+monthOverText(ds.moOver),6500);return}
+  // טיול: משמרת לא עובדת בימי הטיול וביום שלפני — בשום מצב
+  if(ds.banOver.length){disarm('draft-approve');toast('אי אפשר לאשר — עבודה בימי טיול: '+banOverText(TARGET_YEAR,ds.banOver),6500);return}
   if(ds.gaps)w.push(ds.gaps+' ימים ריקים');
   if(ds.spread>1)w.push('פער '+ds.spread+' ימים');
   if(!armTap('draft-approve',btn,w.length?ico('i-alert')+w.join(' · ')+' — לחץ שוב לאישור':ico('i-check')+'לחץ שוב לאישור'))return;
@@ -2975,7 +3118,7 @@ function runGenerator(){
   const viol=r.rows.filter(x=>x.nu===x.p1).length,warns=r.rows.filter(x=>x.nu!==x.p1&&x.nu===x.p2).length;
   $('#genTitle').textContent='מנוע הוגנות — סידור '+TARGET_YEAR;
   $('#genSub').textContent='נבחנו '+r.evals+' תרחישים · '+r.swaps.length+' החלפות מקצב · '+r.bal.length+' ימי איזון · '+viol+' הפרות · '+warns+' אזהרות';
-  let h=vd.ok?`<div class="vb ok">${ico('i-check')}<div><b>התוכנית תקינה</b><span>נבדקו ${vd.checked} ימים · כל יום משובץ · פער ${r.sp} בין המשמרות · כלל ההוגנות נשמר · בלי רצפי עבודה · עד 4 ימים בשבוע לכל משמרת · סופי שבוע מאוזנים · בלי חג ושבת באותו שבוע · עד 12 משמרות בחודש</span></div></div>`
+  let h=vd.ok?`<div class="vb ok">${ico('i-check')}<div><b>התוכנית תקינה</b><span>נבדקו ${vd.checked} ימים · כל יום משובץ · פער ${r.sp} בין המשמרות · כלל ההוגנות נשמר · בלי רצפי עבודה · עד 4 ימים בשבוע לכל משמרת · סופי שבוע מאוזנים · בלי חג ושבת באותו שבוע · עד 12 משמרות בחודש${ABSENCES.length?' · בלי עבודה בימי טיול':''}</span></div></div>`
     :`<div class="vb bad">${ico('i-alert')}<div><b>נמצאו ${vd.issues.length} בעיות</b><span>${esc(vd.issues.join(' · '))}</span></div></div>`;
   const mx=k=>Math.max(1,...SHIFT_NAMES.map(n=>L[n][k]));
   h+=`<div class="ld"><div class="ld-h">${ico('i-scale')}חלוקת עומס בין המשמרות</div><div class="ld-g">`+SHIFT_NAMES.map(n=>`<div class="ld-s"><b>משמרת ${n}</b>${ldm('ימי חג',L[n].hol,mx('hol'),'var(--gold)')}${ldm('סופי שבוע',L[n].wk,mx('wk'),'var(--amber)')}${ldm('סך ימים',L[n].total,mx('total'),'var(--olive)')}</div>`).join('')+'</div></div>';
@@ -2992,6 +3135,7 @@ function runGenerator(){
   const wfx=r.weekFix||[];
   h+=wfx.length?`<div class="sw">${ico('i-swap')}<div><b>${wfx.length===1?'שבוע עמוס אחד תוקן':wfx.length+' שבועות עמוסים תוקנו'}</b><span>משמרת לא עובדת יותר מ־4 ימים בשבוע (ראשון עד שבת). כשבלוק חג נופל בשבוע שבו היא כבר עובדת 4 ימים — יום אחר שלה באותו שבוע עובר למשמרת אחרת, והסה״כ נשמר בימי האיזון.</span><span class="bal-l wrap">${wfx.map(fx=>`<i>${weekFixText(fx)}</i>`).join('')}</span></div></div>`
     :`<div class="sw ok">${ico('i-check')}<div><b>עד 4 ימי עבודה בשבוע</b><span>אף משמרת לא עובדת יותר מ־4 ימים בשבוע (ראשון עד שבת)</span></div></div>`;
+  h+=absBox(r);
   h+=wkBox(r.wk);
   h+=`<p class="fn pk-hint">לחיצה על המשמרת בעמודת ${TARGET_YEAR} בוחרת ידנית מי יעשה את החג.</p>`;
   h+=fairTable(r.rows.map(x=>({h:x.h,p1:x.p1,p2:x.p2,p3:x.p3,nu:x.nu,pick:x.pick,st:fairSt(x.nu,x.p1,x.p2)})),true);
@@ -3020,6 +3164,12 @@ function genResetLocks(btn){
   if(!armTap('gen-reset',btn,ico('i-alert')+'לחץ שוב לאיפוס'))return;
   const wasBase=draftIsBase();
   HOL_LOCKS={};saveState();if(wasBase)newDraft();runGenerator();refresh();toast('כל הבחירות הידניות בוטלו');
+}
+// טיולים בתוכנית: מה עבר, ומה נשאר (בעיה — בשום מצב לא עובדים בטיול)
+function absBox(r){
+  const y=TARGET_YEAR,L=ABSENCES.filter(t=>pd(t.to).getFullYear()===y||absFirst(t).getFullYear()===y);if(!L.length)return '';
+  const left=r.banOver||[],mv=(r.bans||[]).reduce((z,b)=>z+b.ch.filter(q=>q[1]===b.S).length,0);
+  return `<div class="sw${left.length?'':' ok'}">${ico(left.length?'i-alert':'i-check')}<div><b>${left.length?'עבודה בימי טיול — לא נפתר':'טיולים: לא עובדים בימי הטיול וביום שלפני'}</b><span>${esc(L.map(absText).join(' · '))}${mv?' · '+(mv===1?'יום אחד עבר':mv+' ימים עברו')+' למשמרות האחרות, עם ימי החזר סמוכים':''}${left.length?' · נשאר: '+esc(banOverText(y,left)):''}</span></div></div>`;
 }
 // תיאור שינויי ימים: "18.10 לג׳ · 1.11 לא׳"
 function chText(ch){return [...ch].sort((p,q)=>p[0]-q[0]).map(([d,f,t])=>fmtDM(dayAt(TARGET_YEAR,d))+' ל'+SHIFT_NAMES[t]).join(' · ')}
@@ -3696,7 +3846,9 @@ function chatCtx(){
   if(!curDraft()){newDraft();saveState()}
   const y=TARGET_YEAR,N=daysIn(y),rc=runCtx(y),base=genDraft(),pins=draftPins(),a=new Int8Array(N),fz=new Uint8Array(N);let edits=0;
   for(let i=0;i<N;i++){const k=isoOf(dayAt(y,i)),v=DRAFT_MAP[k]||null;a[i]=v?SHIFT_NAMES.indexOf(v):-1;if(v!==(base[k]||null))edits++;if(pins.has(k))fz[i]=1}
-  return{y,N,rc,a,fz,a0:Int8Array.from(a),c0:cntOf(a),wk0:wkInfo(wkCtx(y),i=>a[i]),base:!edits,slots:balanceSlots(y),set:new Set()};
+  const x={y,N,rc,a,fz,a0:Int8Array.from(a),c0:cntOf(a),wk0:wkInfo(wkCtx(y),i=>a[i]),base:!edits,slots:balanceSlots(y),set:new Set()};
+  if(banOver(a,rc).length)applyBans(y,a,rc,fz); // יום שמשובץ בזמן טיול — מתוקן בכל פעולה מהצ׳אט
+  return x;
 }
 // החזר ימים: מי שקיבלה יותר ממה שהיה לה מחזירה למי שחסר לה — ליד היום שהשתנה, ישירות או דרך המשמרת השלישית
 function chatCompensate(x,near){
@@ -3713,6 +3865,7 @@ function chatCompensate(x,near){
 // תיקון שבועות עמוסים (יותר מ־4 ימים למשמרת); החזרת הסה״כ למה שהיה (או ליעד לפי 3 השנים כשיש ימים ריקים), ושוב בדיקת רצפים
 function chatSettle(x,f){
   const{a,fz,rc,slots}=x,wc=wkCtx(x.y),sp=c=>Math.max(...c)-Math.min(...c);
+  applyBans(x.y,a,rc,fz); // טיול/אילוץ — משמרת לא עובדת בימים האלה ויום לפני
   fixRuns(a,rc,fz,true);
   const w1=wkInfo(wc,i=>a[i]);
   const wkRun=badPairs(a,rc).some(i=>[i,i+1].some(j=>j>=0&&j<x.N&&(rc.wd[j]===5||rc.wd[j]===6)));
@@ -3752,6 +3905,9 @@ function holWarn(name,S){
 }
 
 // ---- פעולות ----
+// משמרת בטיול/אילוץ: "אי אפשר: משמרת ב׳ — טיול יחידה 5–7.9 (לא עובדת 4–7.9)."
+function banRefuse(x,d,S){const t=absOn(dayAt(x.y,d),S);return{err:1,t:'אי אפשר לשבץ את משמרת '+SHIFT_NAMES[S]+' ב־'+cDM(x.y,d)+': '+(t?absText(t):'היא לא עובדת ביום הזה')+'.'}}
+const banFind=(x,days,S)=>days.find(i=>banned(x.rc,i,S));
 function actSetDay(x,d,S){
   const{a,rc,fz,y}=x;
   const h=holOfDay(x,d);
@@ -3759,12 +3915,14 @@ function actSetDay(x,d,S){
   if(rc.wd[d]===5||rc.wd[d]===6)return actWeekend(x,rc.wd[d]===5?d:d-1,S);
   const O=a[d];
   if(O===S)return{t:cDL(y,d)+' כבר אצל משמרת '+SHIFT_NAMES[S]+'.'};
+  if(banned(rc,d,S))return banRefuse(x,d,S);
   a[d]=S;fz[d]=1;x.set.add(d);
   chatCompensate(x,d);chatSettle(x);
   return{t:cDL(y,d)+': משמרת '+SHIFT_NAMES[S]+(O>=0?' במקום '+SHIFT_NAMES[O]:'')+'.'};
 }
 function actMoveDays(x,days,S,label){
   const{a,fz}=x;let moved=0;
+  {const bd=banFind(x,days,S);if(bd!==undefined)return banRefuse(x,bd,S)}
   for(const i of days){x.set.add(i);fz[i]=1;if(a[i]!==S){a[i]=S;moved++}}
   if(!moved)return{t:label+' כבר אצל משמרת '+SHIFT_NAMES[S]+'.'};
   chatCompensate(x,days[days.length>>1]);chatSettle(x);
@@ -3784,6 +3942,7 @@ function actPickHol(x,name,S){
     return{t:'הבחירה הידנית ל'+name+' בוטלה. הטיוטה לא השתנתה כי יש בה שינויים ידניים — כדי לחזור לבחירת המנוע אפשר "איפוס לפי הנוסחה".'};
   }
   const Sn=SHIFT_NAMES[S];
+  {const bd=banFind(x,days,S);if(bd!==undefined)return banRefuse(x,bd,S)}
   if(cur!==Sn){HOL_LOCKS[name]=Sn;chatLocks(before);saveState()}
   if(x.base)chatRebase(x);
   else if(days.some(i=>x.a[i]!==S)){
@@ -3801,6 +3960,7 @@ function actWeekend(x,f,S){
   for(const i of [f,f+1]){const h=holOfDay(x,i);if(h){if(FAIR_HOLS.includes(h.name))return actPickHol(x,h.name,S);return actMoveDays(x,blockDays(x,i),S,h.name)}}
   const O=a[f];
   if(a[f]===S&&a[f+1]===S)return{t:'סוף השבוע '+wkDates(y,f)+' כבר אצל משמרת '+SHIFT_NAMES[S]+'.'};
+  {const bd=banFind(x,[f,f+1],S);if(bd!==undefined)return banRefuse(x,bd,S)}
   for(const i of [f,f+1]){a[i]=S;fz[i]=1;x.set.add(i)}
   // חמישי שלפני וראשון שאחרי של המשמרת החדשה עוברים למי שמסרה את סוף השבוע (או לשלישית) — כדי שלא ייווצר רצף
   const own=i=>i<0?rc.prev:i<N?a[i]:-1,cand=[O,0,1,2].filter((v,k,arr)=>v>=0&&v!==S&&arr.indexOf(v)===k);
@@ -3822,12 +3982,14 @@ function actSwap(x,d1,d2){
     if(f1<0||f2<0||f1+1>=N||f2+1>=N)return{err:1,t:'אחד מסופי השבוע נמשך לשנה אחרת.'};
     if(f1===f2)return{err:1,t:'שני התאריכים באותו סוף שבוע.'};
     const A=a[f1],B=a[f2];if(A===B)return{t:'שני סופי השבוע אצל משמרת '+(A>=0?SHIFT_NAMES[A]:'—')+' — אין מה להחליף.'};
+    {let bd=banFind(x,[f1,f1+1],B);if(bd!==undefined)return banRefuse(x,bd,B);bd=banFind(x,[f2,f2+1],A);if(bd!==undefined)return banRefuse(x,bd,A)}
     for(const i of [f1,f1+1]){a[i]=B;fz[i]=1;x.set.add(i)}for(const i of [f2,f2+1]){a[i]=A;fz[i]=1;x.set.add(i)}
     chatSettle(x);
     return{t:'החלפתי: סוף השבוע '+wkDates(y,f1)+' עכשיו אצל '+(B>=0?SHIFT_NAMES[B]:'—')+', ו־'+wkDates(y,f2)+' אצל '+(A>=0?SHIFT_NAMES[A]:'—')+'.'};
   }
   const A=a[d1],B=a[d2];
   if(A===B)return{t:'בשני הימים משמרת '+(A>=0?SHIFT_NAMES[A]:'—')+' — אין מה להחליף.'};
+  if(banned(rc,d1,B))return banRefuse(x,d1,B);if(banned(rc,d2,A))return banRefuse(x,d2,A);
   a[d1]=B;a[d2]=A;fz[d1]=fz[d2]=1;x.set.add(d1);x.set.add(d2);
   chatSettle(x);
   return{t:'החלפתי: '+cDL(y,d1)+' עכשיו משמרת '+(B>=0?SHIFT_NAMES[B]:'—')+', ו'+cDL(y,d2)+' משמרת '+(A>=0?SHIFT_NAMES[A]:'—')+'.'};
@@ -3871,6 +4033,22 @@ function actBlock(x,S,d1,d2,P){
   const wIn=wkList(y).filter(w=>w.f>=d1&&w.f+1<=d2).map(w=>a[w.f]),wOne=wIn.length>1&&wIn.every(v=>v===wIn[0]);if(wOne)x.noWkNote=1;
   return{t:'משמרת '+SHIFT_NAMES[S]+' לא עובדת ב־'+rng+': '+(lost===1?'יום אחד עבר':lost+' ימים עברו')+' למשמרות '+T.map(v=>SHIFT_NAMES[v]).join(' ו־')+' (בטווח הן מתחלפות יום-יום), ומשמרת '+SHIFT_NAMES[S]+' מקבלת אותם בחזרה לפני או אחרי.'+(hols.length?' חג: '+hols.join(', ')+'.':'')+(wOne?' עם שתי משמרות בלבד, כל '+wIn.length+' סופי השבוע בטווח יוצאים למשמרת '+SHIFT_NAMES[wIn[0]]+' (אחרת נוצר רצף של 72 שעות) — לכן היא מקבלת פחות סופי שבוע בהמשך השנה.':'')};
 }
+// טיול (נשמר כאילוץ קבוע): המשמרת לא עובדת בימי הטיול וביום שלפני. המנוע, הצ׳אט והעריכה הידנית לא ישבצו אותה בהם.
+// הימים שלה עוברים למשמרות האחרות, והיא מקבלת ימים בחזרה לפני או אחרי.
+function actTrip(x,S,d1,d2,name){
+  if(d2<d1){const t=d1;d1=d2;d2=t}
+  if(S<0)return{err:1,t:'לא הבנתי איזו משמרת יוצאת לטיול.'};
+  if(d2-d1>30)return{err:1,t:'הטיול ארוך מדי — עד חודש.'};
+  const from=isoOf(dayAt(x.y,d1)),to=isoOf(dayAt(x.y,d2)),Sn=SHIFT_NAMES[S];
+  if(ABSENCES.some(t=>t.s===Sn&&t.from===from&&t.to===to))return{t:'הטיול כבר שמור: '+absText(ABSENCES.find(t=>t.s===Sn&&t.from===from&&t.to===to))+'.'};
+  const before=ABSENCES.map(t=>Object.assign({},t)),t={id:absSeq++,s:Sn,from,to,name:name||'טיול יחידה',pre:1};
+  ABSENCES.push(t);sortAbs();chatAbs(before);bumpData();saveState();
+  x.rc=runCtx(x.y);
+  if(x.base)chatRebase(x);else chatSettle(x)
+  let n=0;for(let i=0;i<x.N;i++)if(x.a[i]!==x.a0[i])n++;
+  return{t:'נשמר: '+absText(t)+'. '+(n?'הטיוטה עודכנה ('+(n===1?'יום אחד השתנה':n+' ימים השתנו')+').':'בטיוטה היא כבר לא עבדה בימים האלה.')};
+}
+function chatAbs(before){if(!_turn)return;if(!_turn.abs0)_turn.abs0=before;_turn.abs1=ABSENCES.map(t=>Object.assign({},t))}
 // סופי שבוע ברצף שנוצרו בפעולה ולא ניתן היה למנוע (בלוק חג, בחירה ידנית או יום שנקבע)
 function chatWkNote(x){
   if(x.noWkNote)return '';
@@ -3942,6 +4120,7 @@ function chatUndo(id,quiet){
   let conf=0;
   for(let k=e.diff.length-1;k>=0;k--){const[iso,b,n]=e.diff[k];if((DRAFT_MAP[iso]||null)===n)DRAFT_MAP[iso]=b;else conf++}
   if(e.locks)HOL_LOCKS=Object.assign({},e.locks.b);
+  if(e.abs&&Array.isArray(e.abs.b)){ABSENCES=e.abs.b.map(t=>Object.assign({},t));sortAbs();bumpData()}
   if(Array.isArray(e.pins)&&DRAFT_PINS)e.pins.forEach(k=>DRAFT_PINS.delete(k));
   e.done=1;saveState();chatSave();
   const t='השינוי בוטל'+(conf?' — חוץ מ־'+conf+' ימים ששונו מאז ידנית':'')+'.';
@@ -3954,6 +4133,7 @@ function chatDiag(){
   if(!curDraft()){newDraft();saveState()}
   const ds=draftStats(),fr=draftFairness(ds.map),y=TARGET_YEAR,w=ds.wk,ws=Math.max(...w.cnt)-Math.min(...w.cnt),runs=chatRunsList(y,chatDraftArr()),L=[];
   if(ds.gaps)L.push(ds.gaps+' ימים בלי משמרת.');
+  if(ds.banOver.length)L.push('עבודה בימי טיול: '+banOverText(y,ds.banOver)+'.');
   L.push('סה״כ ימים: א׳ '+ds.cnt['א׳']+' · ב׳ '+ds.cnt['ב׳']+' · ג׳ '+ds.cnt['ג׳']+' — פער '+ds.spread+(ds.spread>1?' (מעל המותר)':'')+'.');
   L.push(runs.length?'רצפי עבודה: '+runs.join(' · ')+'.':'אין רצפי עבודה.');
   L.push(ds.wkOver.length?'יותר מ־4 ימי עבודה בשבוע: '+ds.wkOver.map(o=>'משמרת '+o.S+' '+o.range+' ('+o.n+' ימים)').join(' · ')+'.':'אף משמרת לא עובדת יותר מ־4 ימים בשבוע.');
@@ -3963,7 +4143,7 @@ function chatDiag(){
   const bad=fr.filter(z=>z.st==='bad'),warn=fr.filter(z=>z.st==='warn');
   if(bad.length)L.push('חג שנתיים ברצף: '+bad.map(z=>z.h.name+' (משמרת '+z.nu+')').join(', ')+'.');
   if(warn.length)L.push('חג שחוזר אחרי שנתיים: '+warn.map(z=>z.h.name+' (משמרת '+z.nu+')').join(', ')+'.');
-  const ok=!ds.gaps&&ds.spread<=1&&!runs.length&&!ds.wkOver.length&&!ds.moOver.length&&!w.consec.length&&!w.holWeek.length&&ws<=1&&!bad.length;
+  const ok=!ds.gaps&&!ds.banOver.length&&ds.spread<=1&&!runs.length&&!ds.wkOver.length&&!ds.moOver.length&&!w.consec.length&&!w.holWeek.length&&ws<=1&&!bad.length;
   return{t:(ok?'לא מצאתי בעיות'+(warn.length?' חוץ מהערה אחת על החגים':'')+'.\n':'')+L.join('\n')};
 }
 function chatQDays(i0,i1){
@@ -4032,6 +4212,12 @@ function chatParse(raw){
     const tgt=to||pos[pos.length-1];
     if(tgt)return set('hol',{h:p.hol,s:tgt.s}),done();
   }
+  // "טיול יחידה ב 5-7.9" — טיול נשמר כאילוץ קבוע (הימים עצמם ויום לפני)
+  if(has(/טיול/)&&p.dates.length&&!isQ){
+    let sh=p.shifts.find(z=>!z.neg&&z.pre!=='ל');
+    if(!sh){const mt=n.match(/(?:יחידה|משמרת|צוות)\s*(אלף|בית|גימל|[אבג])(?![א-ת])/);if(mt)sh={s:shIdx(mt[1])}}
+    if(sh&&sh.s>=0)return set('trip',{s:sh.s,d1:p.dates[0],d2:p.range?p.dates[p.dates.length-1]:p.dates[0]}),done();
+  }
   const BLK=/לא יכול|לא זמינ|חופש|קורס|השתלמות|מילואים|לא תעבוד|לא יעבוד|לא עובד|פטור|נעדר|אילוץ|מחלה|חולה/;
   if(p.shifts.length&&(p.dates.length||p.month>=0)&&has(BLK)){
     const blocked=p.shifts.find(z=>z.pre!=='ל')||p.shifts[0],pref=p.shifts.find(z=>z.pre==='ל'&&z!==blocked);
@@ -4057,7 +4243,7 @@ function chatParse(raw){
   if(has(/תאזן|איזון|פער|לא שווה|לא מאוזן|יותר מדי ימים|יותר ימים/))return set('bal'),done();
   return p;
 }
-const CHAT_HELP='אני מתקן את טיוטת השנה הבאה לפי מה שתכתוב. כל שינוי נשמר מיד, ואפשר לבטל אותו בלחיצה.\nאפשר לכתוב למשל:\n· משמרת ב׳ בקורס 10.8–14.8\n· תעביר את 9.3 לג׳\n· ב־12.3 לא א׳\n· תחליף בין 3.5 ל־10.5\n· תן את שבועות לא׳ / פסח לפי המנוע\n· תאזן את הסה״כ / תאזן את סופי השבוע / תפרק רצפים / תתקן שבועות עמוסים\n· מה לא בסדר בסידור? / מי עובד ב־12.3? / כמה ימים יש לב׳ במרץ?\n· בטל את השינוי האחרון';
+const CHAT_HELP='אני מתקן את טיוטת השנה הבאה לפי מה שתכתוב. כל שינוי נשמר מיד, ואפשר לבטל אותו בלחיצה.\nאפשר לכתוב למשל:\n· טיול יחידה ב׳ 5.9–7.9 (נשמר — לא עובדים בימים האלה ויום לפני)\n· משמרת ב׳ בקורס 10.8–14.8\n· תעביר את 9.3 לג׳\n· ב־12.3 לא א׳\n· תחליף בין 3.5 ל־10.5\n· תן את שבועות לא׳ / פסח לפי המנוע\n· תאזן את הסה״כ / תאזן את סופי השבוע / תפרק רצפים / תתקן שבועות עמוסים\n· מה לא בסדר בסידור? / מי עובד ב־12.3? / כמה ימים יש לב׳ במרץ?\n· בטל את השינוי האחרון';
 function chatRun(p){
   const a=p.args||{},y=TARGET_YEAR;
   switch(p.intent){
@@ -4078,6 +4264,7 @@ function chatRun(p){
       if(a.multi){const R=[];for(const d of a.multi){const z=chatCtx(),q=actBlock(z,a.s,d,d,a.pref);R.push(q.t+(q.err?'':chatRunNote(z)+chatWkNote(z)));if(!q.err)chatCommit(z)}return{t:R.join('\n')}}
       r=actBlock(x,a.s,a.d1,a.d2,a.pref);break;
     case 'swap':r=actSwap(x,a.d1,a.d2);break;
+    case 'trip':r=actTrip(x,a.s,a.d1,a.d2);break;
     case 'set':{
       if(a.dates.length>1){const R=[];for(const d of a.dates){const z=chatCtx(),q=actSetDay(z,d,a.s);R.push(q.t+(q.err?'':chatRunNote(z)+chatWkNote(z)));if(!q.err)chatCommit(z)}return{t:R.join('\n')}}
       const d=a.dates[0],O=x.a[d];
@@ -4104,6 +4291,7 @@ function aiTools(){
     {name:'set_day',description:'Put a shift on a date. Friday or Saturday moves the whole weekend; a holiday date moves its whole block (prefer pick_holiday). The app adds compensation days nearby automatically.',input_schema:{type:'object',properties:{date:D,shift:{type:'string',enum:SH}},required:['date','shift']}},
     {name:'swap_days',description:'Swap the shifts of two dates (two weekdays, or two weekends). Totals stay the same.',input_schema:{type:'object',properties:{date1:D,date2:D},required:['date1','date2']}},
     {name:'block_shift',description:'A shift cannot work between two dates, inclusive (course, vacation, reserve duty, illness). Its days in the range move to the other shifts (optionally a preferred one) and it gets the same number of days back outside the range.',input_schema:{type:'object',properties:{shift:{type:'string',enum:SH},from:D,to:D,prefer:{type:'string',enum:SH,description:'Optional: the shift that should take the days'}},required:['shift','from','to']}},
+    {name:'add_trip',description:'Save a unit trip for a shift (a permanent rule, not a one-time edit): the shift does not work from the first to the last date, inclusive, nor on the day before. Its days move to the other shifts and it gets days back nearby.',input_schema:{type:'object',properties:{shift:{type:'string',enum:SH},from:D,to:D},required:['shift','from','to']}},
     {name:'pick_holiday',description:'Choose which shift does a holiday in '+y+' (the whole holiday block). "auto" cancels a manual choice and lets the engine decide.',input_schema:{type:'object',properties:{holiday:{type:'string',enum:FAIR_HOLS.slice()},shift:{type:'string',enum:[...SH,'auto']}},required:['holiday','shift']}},
     {name:'balance_totals',description:'Rebalance the yearly day totals to a gap of at most one day.',input_schema:{type:'object',properties:{}}},
     {name:'fix_runs',description:'Break every work run in the draft.',input_schema:{type:'object',properties:{}}},
@@ -4127,6 +4315,7 @@ function aiSystemFixed(){
     '4. Weekends (Friday+Saturday, always the same shift) are split as evenly as possible; a shift doing a holiday weekend should not also do the weekend right before or after it. A holiday block of two days or more that falls on weekdays (Sunday to Thursday) counts like a Shabbat: the shift doing it should not also do the weekend of the same week. Such a holiday is not counted as a weekend in the weekend totals. After a weekend, the shift that did it should work only one day in the following Sunday to Thursday (soft rule). Muslim and Druze holidays are regular days for all these weekend and holiday rules.',
     '5. A shift works at most 4 days in any week (Sunday to Saturday), holiday days included.',
     '6. A shift never works more than 12 days in a calendar month — under no circumstances 13. The app will not approve a draft that breaks this.',
+    '7. Unit trips and other saved unavailability (listed in the draft state): the shift never works on those dates, and for a trip not on the day before either. The app refuses such changes and will not approve a draft that breaks this. Use add_trip to save a new unit trip.',
     'When you change days, the app gives compensation days back nearby (directly or through the third shift), breaks any run it creates, relieves any week over 4 days and keeps the totals balanced. Each tool result lists exactly what changed.',
     '',
     'How to work:',
@@ -4149,6 +4338,7 @@ function aiSystemState(){
     '- Weeks with a shift over 4 days: '+(ds.wkOver.length?ds.wkOver.map(o=>o.S+' '+o.range+' ('+o.n+' days)').join('; '):'none'),
     '- Months with a shift over 12 days: '+(ds.moOver.length?ds.moOver.map(o=>SHIFT_NAMES[o.S]+' '+(o.m+1)+'/'+TARGET_YEAR+' ('+o.n+' days)').join('; '):'none'),
     '- Empty days: '+ds.gaps+'; days edited by hand vs. the base plan: '+ds.edits,
+    '- Saved trips / unavailability: '+(ABSENCES.length?ABSENCES.map(t=>t.s+' '+t.name+' '+fmtDM(pd(t.from))+'–'+fmtDM(pd(t.to))+'.'+pd(t.to).getFullYear()+(t.pre?' (also not the day before, '+fmtDM(absFirst(t))+')':'')).join('; '):'none')+(ds.banOver.length?'; VIOLATIONS: '+banOverText(y,ds.banOver):''),
     'Holidays '+y+' (shift | earlier years):',
     hol
   ].join('\n');
@@ -4172,6 +4362,7 @@ function aiTool(name,inp){
         if(name==='set_day')r=actSetDay(x,D('date'),S('shift'));
         else if(name==='swap_days')r=actSwap(x,D('date1'),D('date2'));
         else if(name==='block_shift')r=actBlock(x,S('shift'),D('from'),D('to'),I.prefer?shIdx(I.prefer):-1);
+        else if(name==='add_trip')r=actTrip(x,S('shift'),D('from'),D('to'));
         else if(name==='balance_totals')r=actBalance(x);
         else if(name==='fix_runs')r=actRuns(x);
         else if(name==='fix_weekends')r=actWeekends(x);
@@ -4323,10 +4514,10 @@ async function aiCheck(k,cfg){
 }
 
 // ---- תור של שיחה: כל השינויים של תשובה אחת = ביטול אחד ----
-function turnStart(){_turn={diff:[],set:new Set(),pins:[],locks0:null,locks1:null}}
+function turnStart(){_turn={diff:[],set:new Set(),pins:[],locks0:null,locks1:null,abs0:null,abs1:null}}
 function turnEnd(){
-  const t=_turn;_turn=null;if(!t||(!t.diff.length&&!t.locks1))return null;
-  const id=CHAT.seq++,e={id,y:TARGET_YEAR,diff:t.diff,pins:t.pins,locks:t.locks1?{b:t.locks0||{},a:t.locks1}:null};
+  const t=_turn;_turn=null;if(!t||(!t.diff.length&&!t.locks1&&!t.abs1))return null;
+  const id=CHAT.seq++,e={id,y:TARGET_YEAR,diff:t.diff,pins:t.pins,locks:t.locks1?{b:t.locks0||{},a:t.locks1}:null,abs:t.abs1?{b:t.abs0||[],a:t.abs1}:null};
   CHAT.undo.push(e);if(CHAT.undo.length>30)CHAT.undo=CHAT.undo.slice(-30);
   const net=new Map();
   for(const[k,b,n] of t.diff){const o=net.get(k);if(o)o[2]=n;else net.set(k,[k,b,n])}
@@ -4365,7 +4556,7 @@ async function chatSend(raw){
         return;
       }catch(e){
         lastErr=e;lastPv=cfg.prov;
-        if(st.tools||(_turn&&(_turn.diff.length||_turn.locks1)))break;
+        if(st.tools||(_turn&&(_turn.diff.length||_turn.locks1||_turn.abs1)))break;
         fell++;
       }
     }
@@ -4536,7 +4727,7 @@ function doReset(btn){
   const wasSync=!!SYNC.code;if(wasSync)syncOffCore();
   try{localStorage.removeItem(STORE_KEY);localStorage.removeItem(SYNC_PREV)}catch(e){}
   clearTimeout(_saveT);_saveT=null;
-  SCHEDULES=[freshBase()];DRAFT_MAP=null;DRAFT_YEAR=null;DRAFT_PINS=null;APPROVED={};APPROVED_BAL={};HIST_EDITS={};TOT_EDITS={};HOL_LOCKS={};bumpData();TRAININGS=[];trainSeq=1;_savedAt=null;pendingGen=null;
+  SCHEDULES=[freshBase()];DRAFT_MAP=null;DRAFT_YEAR=null;DRAFT_PINS=null;APPROVED={};APPROVED_BAL={};HIST_EDITS={};TOT_EDITS={};HOL_LOCKS={};ABSENCES=absSeed();absSeq=3;bumpData();TRAININGS=[];trainSeq=1;_savedAt=null;pendingGen=null;
   CHAT={msgs:[],undo:[],seq:1};try{localStorage.removeItem(CHAT_STORE)}catch(e){}
   closeModal('setOv');refresh();toast(wasSync?'כל הנתונים במכשיר הזה אופסו, והוא נותק מהסנכרון':'כל הנתונים אופסו');
 }
@@ -5315,6 +5506,8 @@ const ACTIONS={
   'gen-apply':el=>applyGen(el),
   'gen-reset':el=>genResetLocks(el),
   'draft-reset':el=>draftReset(el),
+  'abs-add':()=>absAdd(),
+  'abs-del':el=>absDel(el),
   'draft-approve':el=>draftApprove(el),
   'plan-undo':el=>planUndo(el),
   
@@ -5490,7 +5683,7 @@ function init(){
   loadState();
   chatLoad();
   if(_migNote){_migNote=false;_migSave=false;persistNow();setTimeout(()=>toast('נתוני 2024–2026 עודכנו לפי הסידורים המאומתים — כדאי להריץ שוב את מנוע ההוגנות',7000),700)}
-  else if(_migSave){_migSave=false;persistNow();const t=[_migAtz?migRulesText(_migAtz):'',_migCont?contMigText(_migCont):''].filter(Boolean).join(' ');if(t)setTimeout(()=>toast(t,t.length>140?11000:6500),700)}
+  else if(_migSave){_migSave=false;persistNow();const t=[_migAtz?migRulesText(_migAtz):'',_migCont?contMigText(_migCont):''].filter(Boolean).join(' ').replace(/ הטיוטה עודכנה\.(?=.*הטיוטה)/,'');if(t)setTimeout(()=>toast(t,t.length>140?11000:6500),700)}
   _migAtz=_migCont=false;
   sortTr();
   shLoad();
