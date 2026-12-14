@@ -1629,9 +1629,10 @@ function applyPicksV3(y,a,holDay){
 const NOBLK=-99999;
 // ---- טיולים ואילוצים (מגרסה 11): ימים שמשמרת לא עובדת — הימים עצמם, ובטיול גם היום שלפני (pre). כלל קשיח. ----
 // ABSENCES: [{id,s:'ב׳',from:'2027-9-5',to:'2027-9-7',name:'טיול יחידה',pre:1}] — נשמרים ומסונכרנים כמו שאר הנתונים
-const ABS_SEED=[{id:1,s:'ב׳',from:'2027-9-5',to:'2027-9-7',name:'טיול יחידה',pre:1},{id:2,s:'א׳',from:'2027-9-26',to:'2027-9-28',name:'טיול יחידה',pre:1}];
-const absSeed=()=>ABS_SEED.map(t=>Object.assign({},t));
-let ABSENCES=absSeed(),absSeq=3,_noBan=false;
+// טיולי אילת 2027 (rev — גרסת הנתונים שבה הטיול נוסף; בנתונים מגרסה ישנה יותר הוא נוסף במעבר)
+const ABS_SEED=[{id:1,s:'ב׳',from:'2027-9-5',to:'2027-9-7',name:'טיול לאילת',pre:1,rev:11},{id:2,s:'א׳',from:'2027-9-26',to:'2027-9-28',name:'טיול לאילת',pre:1,rev:11},{id:3,s:'ג׳',from:'2027-11-2',to:'2027-11-4',name:'טיול לאילת',pre:1,rev:12}];
+const absSeed=()=>ABS_SEED.map(({rev,...t})=>Object.assign({},t));
+let ABSENCES=absSeed(),absSeq=ABS_SEED.length+1,_absOld=null,_absAdded=[];
 const absFirst=t=>addDays(pd(t.from),t.pre?-1:0);
 function sortAbs(){ABSENCES.sort((a,b)=>(pd(a.from)-pd(b.from))||(a.id-b.id))}
 // מפת הימים החסומים בשנה y: ביט לכל משמרת (null — אין)
@@ -1659,7 +1660,7 @@ function runCtx(y){
   // חודש של כל יום, ותחילת כל חודש (ms[12] = סוף השנה) — לכלל של עד 12 משמרות בחודש
   const mo=new Uint8Array(N),ms=new Int32Array(13);for(let i=0;i<N;i++)mo[i]=dayAt(y,i).getMonth();
   for(let m=0;m<12;m++)ms[m]=dayDiff(j1,new Date(y,m,1));ms[12]=N;
-  return{N,blk,wd,prev:pv?SHIFT_NAMES.indexOf(pv):-1,prevWd:d0.getDay(),wd0,pre,noWk:_rev5,mo,ms,noMo:_rulesRev<9,ban:_noBan?null:banMask(y)};
+  return{N,blk,wd,prev:pv?SHIFT_NAMES.indexOf(pv):-1,prevWd:d0.getDay(),wd0,pre,noWk:_rev5,mo,ms,noMo:_rulesRev<9,ban:banMask(y)};
 }
 // ---- עומס שבועי: משמרת עובדת לכל היותר 4 ימים בשבוע (ראשון עד שבת) ----
 const WEEK_MAX=4;
@@ -1906,7 +1907,7 @@ function applyPicks(y,a,rc,fz){
 }
 // טיול/אילוץ (מגרסה 11): בכל תקופה שבה משמרת חסומה (ימי הטיול והיום שלפני) הימים מתחלקים מחדש בין המשמרות שמותר להן —
 // יחידה אחרי יחידה (יום, שישי-שבת, בלוק חג), בתכנון דינמי: בלי רצף בתוך התקופה ובגבולות שלה, ועם כמה שפחות שינויים בימים
-// שלא היו של המשמרת שבטיול (סוף שבוע 20, בלוק חג 40, יום חול 4, יום נעול 1000). מי שקיבלה ימים מחזירה אותם בימים סמוכים
+// שלא היו של המשמרת שבטיול (סוף שבוע 20, בלוק חג 40, יום חול 4, יום נעול 1000). התקופה כוללת גם יחידה אחת לפני ואחרי. מי שקיבלה ימים מחזירה אותם בימים סמוכים
 // למי שחסרים לה — ישירות או דרך המשמרת השלישית; מה שלא חוזר כך — ימי האיזון מחזירים את הסה״כ ליעד.
 // הימים שעברו לא ננעלים: השלבים הבאים יכולים להעביר אותם בין המשמרות האחרות — אבל אף שלב לא מחזיר אותם למשמרת
 // שבטיול (weekRoom / weekChOk חוסמים).
@@ -1922,8 +1923,10 @@ function applyBans(y,a,rc,fz){
   for(let i=0;i<N;i++){
     if(a[i]<0||!banned(rc,i,a[i]))continue;
     const S=a[i];
-    let s=i,e=i;while(e+1<N&&banned(rc,e+1,S))e++;
+    // כל התקופה החסומה, ועוד יחידה אחת מכל צד (כך אפשר לסגור את הגבולות בלי רצף — למשל סוף השבוע שאחרי הטיול)
+    let s=i,e=i;while(s>0&&banned(rc,s-1,S))s--;while(e+1<N&&banned(rc,e+1,S))e++;
     s=Math.min(s,unitOf(s)[0]);{const u=unitOf(e);e=Math.max(e,u[u.length-1])}
+    if(s>0)s=unitOf(s-1)[0];if(e+1<N){const u=unitOf(e+1);e=u[u.length-1]}
     const U=[];for(let j=s;j<=e;){const u=unitOf(j).filter(x=>x>=j&&x<=e);U.push(u);j=u[u.length-1]+1}
     const K=U.length,INF=1e9,dp=[],bk=[];
     const uc=(u,c)=>{
@@ -2408,10 +2411,11 @@ function migRulesText(mk){
   if(mk<8)R.push('אחרי שישי-שבת המשמרת שסגרה שבת עובדת יום אחד בשבוע שאחרי');
   if(mk<9)R.push('עד 12 משמרות בחודש לכל משמרת');
   if(mk<11&&ABSENCES.length)R.push('טיולים — לא עובדים בימי הטיול וביום שלפני ('+ABSENCES.map(t=>t.s+' '+fmtDM(pd(t.from))+'–'+fmtDM(pd(t.to))).join(', ')+')');
-  if(!R.length)return '';
+  const nt=mk>=11&&_absAdded.length?(_absAdded.length>1?'נוספו טיולים: ':'נוסף טיול: ')+_absAdded.map(absText).join(' · ')+'.':'';
+  if(!R.length&&!nt)return '';
   // סידור שכבר אושר לא משתנה במעבר — אם הוא משבץ משמרת בזמן טיול, צריך לאשר את הטיוטה מחדש
-  const ap=mk<11&&approvedOf(TARGET_YEAR),rc=ap&&runCtx(TARGET_YEAR),apBad=ap&&banOver(Int8Array.from({length:rc.N},(_,i)=>SHIFT_NAMES.indexOf(ap[isoOf(dayAt(TARGET_YEAR,i))]||'')),rc).length;
-  return (R.length>1?'כללים חדשים: ':'כלל חדש: ')+R.join(' · ')+'. הטיוטה עודכנה.'+(apBad?' הסידור שכבר אושר לא שונה ומשבץ משמרת בזמן טיול — צריך לאשר את הטיוטה מחדש.':'');
+  const ap=mk<12&&approvedOf(TARGET_YEAR),rc=ap&&runCtx(TARGET_YEAR),apBad=ap&&banOver(Int8Array.from({length:rc.N},(_,i)=>SHIFT_NAMES.indexOf(ap[isoOf(dayAt(TARGET_YEAR,i))]||'')),rc).length;
+  return (R.length?(R.length>1?'כללים חדשים: ':'כלל חדש: ')+R.join(' · ')+'.':'')+(nt?(R.length?' ':'')+nt:'')+' הטיוטה עודכנה.'+(apBad?' הסידור שכבר אושר לא שונה ומשבץ משמרת בזמן טיול — צריך לאשר את הטיוטה מחדש.':'');
 }
 // "משמרת ב׳: 13 משמרות במאי" — חודשים מעל 12 משמרות
 const monthOverText=l=>l.map(o=>'משמרת '+(typeof o.S==='number'?SHIFT_NAMES[o.S]:o.S)+': '+o.n+' משמרות ב'+MONTHS[o.m]).join(' · ')+' (המותר: עד 12 בחודש)';

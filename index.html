@@ -1582,9 +1582,10 @@ function applyPicksV3(y,a,holDay){
 const NOBLK=-99999;
 // ---- טיולים ואילוצים (מגרסה 11): ימים שמשמרת לא עובדת — הימים עצמם, ובטיול גם היום שלפני (pre). כלל קשיח. ----
 // ABSENCES: [{id,s:'ב׳',from:'2027-9-5',to:'2027-9-7',name:'טיול יחידה',pre:1}] — נשמרים ומסונכרנים כמו שאר הנתונים
-const ABS_SEED=[{id:1,s:'ב׳',from:'2027-9-5',to:'2027-9-7',name:'טיול יחידה',pre:1},{id:2,s:'א׳',from:'2027-9-26',to:'2027-9-28',name:'טיול יחידה',pre:1}];
-const absSeed=()=>ABS_SEED.map(t=>Object.assign({},t));
-let ABSENCES=absSeed(),absSeq=3,_noBan=false;
+// טיולי אילת 2027 (rev — גרסת הנתונים שבה הטיול נוסף; בנתונים מגרסה ישנה יותר הוא נוסף במעבר)
+const ABS_SEED=[{id:1,s:'ב׳',from:'2027-9-5',to:'2027-9-7',name:'טיול לאילת',pre:1,rev:11},{id:2,s:'א׳',from:'2027-9-26',to:'2027-9-28',name:'טיול לאילת',pre:1,rev:11},{id:3,s:'ג׳',from:'2027-11-2',to:'2027-11-4',name:'טיול לאילת',pre:1,rev:12}];
+const absSeed=()=>ABS_SEED.map(({rev,...t})=>Object.assign({},t));
+let ABSENCES=absSeed(),absSeq=ABS_SEED.length+1,_absOld=null,_absAdded=[];
 const absFirst=t=>addDays(pd(t.from),t.pre?-1:0);
 function sortAbs(){ABSENCES.sort((a,b)=>(pd(a.from)-pd(b.from))||(a.id-b.id))}
 // מפת הימים החסומים בשנה y: ביט לכל משמרת (null — אין)
@@ -1612,7 +1613,7 @@ function runCtx(y){
   // חודש של כל יום, ותחילת כל חודש (ms[12] = סוף השנה) — לכלל של עד 12 משמרות בחודש
   const mo=new Uint8Array(N),ms=new Int32Array(13);for(let i=0;i<N;i++)mo[i]=dayAt(y,i).getMonth();
   for(let m=0;m<12;m++)ms[m]=dayDiff(j1,new Date(y,m,1));ms[12]=N;
-  return{N,blk,wd,prev:pv?SHIFT_NAMES.indexOf(pv):-1,prevWd:d0.getDay(),wd0,pre,noWk:_rev5,mo,ms,noMo:_rulesRev<9,ban:_noBan?null:banMask(y)};
+  return{N,blk,wd,prev:pv?SHIFT_NAMES.indexOf(pv):-1,prevWd:d0.getDay(),wd0,pre,noWk:_rev5,mo,ms,noMo:_rulesRev<9,ban:banMask(y)};
 }
 // ---- עומס שבועי: משמרת עובדת לכל היותר 4 ימים בשבוע (ראשון עד שבת) ----
 const WEEK_MAX=4;
@@ -1859,7 +1860,7 @@ function applyPicks(y,a,rc,fz){
 }
 // טיול/אילוץ (מגרסה 11): בכל תקופה שבה משמרת חסומה (ימי הטיול והיום שלפני) הימים מתחלקים מחדש בין המשמרות שמותר להן —
 // יחידה אחרי יחידה (יום, שישי-שבת, בלוק חג), בתכנון דינמי: בלי רצף בתוך התקופה ובגבולות שלה, ועם כמה שפחות שינויים בימים
-// שלא היו של המשמרת שבטיול (סוף שבוע 20, בלוק חג 40, יום חול 4, יום נעול 1000). מי שקיבלה ימים מחזירה אותם בימים סמוכים
+// שלא היו של המשמרת שבטיול (סוף שבוע 20, בלוק חג 40, יום חול 4, יום נעול 1000). התקופה כוללת גם יחידה אחת לפני ואחרי. מי שקיבלה ימים מחזירה אותם בימים סמוכים
 // למי שחסרים לה — ישירות או דרך המשמרת השלישית; מה שלא חוזר כך — ימי האיזון מחזירים את הסה״כ ליעד.
 // הימים שעברו לא ננעלים: השלבים הבאים יכולים להעביר אותם בין המשמרות האחרות — אבל אף שלב לא מחזיר אותם למשמרת
 // שבטיול (weekRoom / weekChOk חוסמים).
@@ -1875,8 +1876,10 @@ function applyBans(y,a,rc,fz){
   for(let i=0;i<N;i++){
     if(a[i]<0||!banned(rc,i,a[i]))continue;
     const S=a[i];
-    let s=i,e=i;while(e+1<N&&banned(rc,e+1,S))e++;
+    // כל התקופה החסומה, ועוד יחידה אחת מכל צד (כך אפשר לסגור את הגבולות בלי רצף — למשל סוף השבוע שאחרי הטיול)
+    let s=i,e=i;while(s>0&&banned(rc,s-1,S))s--;while(e+1<N&&banned(rc,e+1,S))e++;
     s=Math.min(s,unitOf(s)[0]);{const u=unitOf(e);e=Math.max(e,u[u.length-1])}
+    if(s>0)s=unitOf(s-1)[0];if(e+1<N){const u=unitOf(e+1);e=u[u.length-1]}
     const U=[];for(let j=s;j<=e;){const u=unitOf(j).filter(x=>x>=j&&x<=e);U.push(u);j=u[u.length-1]+1}
     const K=U.length,INF=1e9,dp=[],bk=[];
     const uc=(u,c)=>{
@@ -2361,10 +2364,11 @@ function migRulesText(mk){
   if(mk<8)R.push('אחרי שישי-שבת המשמרת שסגרה שבת עובדת יום אחד בשבוע שאחרי');
   if(mk<9)R.push('עד 12 משמרות בחודש לכל משמרת');
   if(mk<11&&ABSENCES.length)R.push('טיולים — לא עובדים בימי הטיול וביום שלפני ('+ABSENCES.map(t=>t.s+' '+fmtDM(pd(t.from))+'–'+fmtDM(pd(t.to))).join(', ')+')');
-  if(!R.length)return '';
+  const nt=mk>=11&&_absAdded.length?(_absAdded.length>1?'נוספו טיולים: ':'נוסף טיול: ')+_absAdded.map(absText).join(' · ')+'.':'';
+  if(!R.length&&!nt)return '';
   // סידור שכבר אושר לא משתנה במעבר — אם הוא משבץ משמרת בזמן טיול, צריך לאשר את הטיוטה מחדש
-  const ap=mk<11&&approvedOf(TARGET_YEAR),rc=ap&&runCtx(TARGET_YEAR),apBad=ap&&banOver(Int8Array.from({length:rc.N},(_,i)=>SHIFT_NAMES.indexOf(ap[isoOf(dayAt(TARGET_YEAR,i))]||'')),rc).length;
-  return (R.length>1?'כללים חדשים: ':'כלל חדש: ')+R.join(' · ')+'. הטיוטה עודכנה.'+(apBad?' הסידור שכבר אושר לא שונה ומשבץ משמרת בזמן טיול — צריך לאשר את הטיוטה מחדש.':'');
+  const ap=mk<12&&approvedOf(TARGET_YEAR),rc=ap&&runCtx(TARGET_YEAR),apBad=ap&&banOver(Int8Array.from({length:rc.N},(_,i)=>SHIFT_NAMES.indexOf(ap[isoOf(dayAt(TARGET_YEAR,i))]||'')),rc).length;
+  return (R.length?(R.length>1?'כללים חדשים: ':'כלל חדש: ')+R.join(' · ')+'.':'')+(nt?(R.length?' ':'')+nt:'')+' הטיוטה עודכנה.'+(apBad?' הסידור שכבר אושר לא שונה ומשבץ משמרת בזמן טיול — צריך לאשר את הטיוטה מחדש.':'');
 }
 // "משמרת ב׳: 13 משמרות במאי" — חודשים מעל 12 משמרות
 const monthOverText=l=>l.map(o=>'משמרת '+(typeof o.S==='number'?SHIFT_NAMES[o.S]:o.S)+': '+o.n+' משמרות ב'+MONTHS[o.m]).join(' · ')+' (המותר: עד 12 בחודש)';
@@ -2388,7 +2392,8 @@ const STORE_KEY='sidur-avoda-v1';
 // 9 = בשום מצב לא 13 משמרות בחודש לאותה משמרת (עד 12) — כלל קשיח, וטיוטה עם חודש כזה לא מאושרת
 // 10 = הסבב ממשיך ברצף את סידור 2026 (שבוע 27.12–2.1 כמו בסידור) — הטיוטה ותוכנית המנוע נבנות מחדש על הסדר הזה
 // 11 = טיולים ואילוצים: משמרת לא עובדת בימי הטיול וביום שלפני (כלל קשיח) · ב׳ 5–7.9.2027 · א׳ 26–28.9.2027
-const DATA_REV=11;let _migNote=false,_migSave=false,_migAtz=false,_migCont=false;
+// 12 = טיול לאילת של ג׳ 2–4.11.2027 (לא עובדת 1–4.11) · טיולי אילת בשם הנכון
+const DATA_REV=12;let _migNote=false,_migSave=false,_migAtz=false,_migCont=false;
 let _saveT=null,_savedAt=null;
 // at: זמן השמירה. נתונים שהגיעו מהסנכרון נשמרים עם הזמן שלהם, כדי שלא ייראו כשינוי חדש של המכשיר הזה.
 function snapshot(at){
@@ -2425,8 +2430,18 @@ function applyState(d){
   TOT_EDITS={};
   if(isObj(d.totEdits))Object.keys(d.totEdits).forEach(y=>{const e=d.totEdits[y];if(!isObj(e))return;const o={};SHIFT_NAMES.forEach(n=>{const v=e[n];if(typeof v==='number'&&isFinite(v)&&v>=0&&v<=366)o[n]=Math.round(v)});if(Object.keys(o).length)TOT_EDITS[+y]=o});
   // טיולים: נתונים מגרסה 10 ומטה (בלי השדה) מקבלים את הטיולים הידועים (ב׳ 5–7.9, א׳ 26–28.9.2027)
-  ABSENCES=Array.isArray(d.absences)?d.absences.filter(absOk).map(absNorm):absSeed();sortAbs();
+  // גרסה 11: נוספים הטיולים שהתווספו אחריה (ג׳ 2–4.11.2027), וטיולי אילת שנשמרו בשם "טיול יחידה" מקבלים את השם הנכון.
+  // _absOld — הטיולים כפי שהיו בנתונים, כדי לזהות במעבר טיוטה שנבנתה לפיהם
+  const rev=+d.dataRev||0,stored=Array.isArray(d.absences)?d.absences.filter(absOk).map(absNorm):null;
+  ABSENCES=stored||absSeed();_absOld=rev<DATA_REV?(stored||[]).map(t=>Object.assign({},t)):null;_absAdded=[];
   absSeq=Math.max(typeof d.absSeq==='number'?d.absSeq:1,1,...ABSENCES.map(t=>t.id+1));
+  if(stored&&rev<DATA_REV)for(const z of ABS_SEED){
+    const same=ABSENCES.find(t=>t.s===z.s&&t.from===z.from&&t.to===z.to);
+    if(same){if(same.name==='טיול יחידה')same.name=z.name}
+    else if(z.rev>rev){const t={id:absSeq++,s:z.s,from:z.from,to:z.to,name:z.name,pre:z.pre};ABSENCES.push(t);_absAdded.push(t)}
+  }
+  if(!stored&&rev>0)_absAdded=ABSENCES.slice();
+  sortAbs();
   bumpData();
   if((+d.dataRev||0)<DATA_REV)migrateVerified(+d.dataRev||0);
   TRAININGS=Array.isArray(d.trainings)?d.trainings.filter(t=>t&&t.name&&t.date).map(t=>{const o={id:+t.id||0,name:String(t.name).slice(0,40),date:isoOf(pd(t.date))};if(typeof t.g==='string'&&/^[A-Za-z0-9]{2,40}$/.test(t.g))o.g=t.g;if(SHIFT_NAMES.includes(t.s))o.s=t.s;if(t.p)o.p=1;return o}):[];
@@ -2442,7 +2457,8 @@ function migrateVerified(rev){
   if(!m&&cont)_migCont=contRebase();
   if(m){
     const m0=Object.assign({},m);
-    _noBan=rev<11;bumpData(); // עד גרסה 10 הטיוטה נבנתה בלי טיולים — הבסיס הישן מחושב בלעדיהם
+    // הבסיס הישן מחושב לפי הטיולים שהיו אז (עד גרסה 10 — בלי טיולים)
+    const absNow=ABSENCES;if(_absOld){ABSENCES=_absOld;bumpData()}
     // עד גרסה 5: עצמאות 24 שעות ובלי מגבלה שבועית — הבסיס הישן מחושב לפי הכללים של אז
     legacyRev5(true);
     // הבסיס הישן: נוסחה + ימי איזון (עד גרסה 2), או נוסחה + בחירות ידניות בשיטה הקודמת + ימי איזון (גרסה 3)
@@ -2463,7 +2479,7 @@ function migrateVerified(rev){
     // גרסאות 6–7: אותה תוכנית לפי הכללים של אז (6 — בלי חג ושבת באותו שבוע; 7 — בלי יום אחד אחרי שישי-שבת)
     if(!wasBase&&rev>=6){legacyRules(rev);wasBase=diffCount(m,planOf(y).map)===0;if(!wasBase)draftPins();legacyRules()}
     if(!wasBase&&rev<6){legacyRev5(true);draftPins();legacyRev5(false)}
-    _noBan=false;bumpData();
+    ABSENCES=absNow;bumpData();
     // עד גרסה 9: הסבב לא המשיך את 2026 — עוברים לסבב שממשיך אותו (תוכנית מנוע שנבנתה על הסבב הישן מבוטלת)
     if(cont){_migCont=contRebase();if(!wasBase){_migCont.pins=rebaseDraft(m0,draftPins());_migCont.edited=true}}
     if(wasBase)newDraft();else draftRulesFix();
@@ -4727,7 +4743,7 @@ function doReset(btn){
   const wasSync=!!SYNC.code;if(wasSync)syncOffCore();
   try{localStorage.removeItem(STORE_KEY);localStorage.removeItem(SYNC_PREV)}catch(e){}
   clearTimeout(_saveT);_saveT=null;
-  SCHEDULES=[freshBase()];DRAFT_MAP=null;DRAFT_YEAR=null;DRAFT_PINS=null;APPROVED={};APPROVED_BAL={};HIST_EDITS={};TOT_EDITS={};HOL_LOCKS={};ABSENCES=absSeed();absSeq=3;bumpData();TRAININGS=[];trainSeq=1;_savedAt=null;pendingGen=null;
+  SCHEDULES=[freshBase()];DRAFT_MAP=null;DRAFT_YEAR=null;DRAFT_PINS=null;APPROVED={};APPROVED_BAL={};HIST_EDITS={};TOT_EDITS={};HOL_LOCKS={};ABSENCES=absSeed();absSeq=ABS_SEED.length+1;bumpData();TRAININGS=[];trainSeq=1;_savedAt=null;pendingGen=null;
   CHAT={msgs:[],undo:[],seq:1};try{localStorage.removeItem(CHAT_STORE)}catch(e){}
   closeModal('setOv');refresh();toast(wasSync?'כל הנתונים במכשיר הזה אופסו, והוא נותק מהסנכרון':'כל הנתונים אופסו');
 }
@@ -5683,7 +5699,7 @@ function init(){
   loadState();
   chatLoad();
   if(_migNote){_migNote=false;_migSave=false;persistNow();setTimeout(()=>toast('נתוני 2024–2026 עודכנו לפי הסידורים המאומתים — כדאי להריץ שוב את מנוע ההוגנות',7000),700)}
-  else if(_migSave){_migSave=false;persistNow();const t=[_migAtz?migRulesText(_migAtz):'',_migCont?contMigText(_migCont):''].filter(Boolean).join(' ').replace(/ הטיוטה עודכנה\.(?=.*הטיוטה)/,'');if(t)setTimeout(()=>toast(t,t.length>140?11000:6500),700)}
+  else if(_migSave){_migSave=false;persistNow();const t=[_migAtz?migRulesText(_migAtz):'',_migCont?contMigText(_migCont):''].filter(Boolean).join(' ').replace(/ הטיוטה עודכנה\.(?=.*הטיוטה (?:עודכנה|נבנתה))/,'');if(t)setTimeout(()=>toast(t,t.length>140?11000:6500),700)}
   _migAtz=_migCont=false;
   sortTr();
   shLoad();
