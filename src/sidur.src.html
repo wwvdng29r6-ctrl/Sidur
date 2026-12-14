@@ -232,6 +232,7 @@ svg.ic{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .wk-d.we .wk-dn{color:var(--wkd-tx)}
 .wk-d.hol{background:linear-gradient(170deg,rgba(var(--hol-rgb),.22),var(--s1) 75%);border-color:rgba(var(--hol-rgb),.55)}
 .wk-d.hol.today{border-color:var(--olive)}
+.wk-d.tp{background:linear-gradient(170deg,rgba(var(--steel-rgb),.40),rgba(var(--steel-rgb),.14) 85%),var(--s1);border-color:rgba(var(--steel-rgb),.6)}
 .wk-d.hol .wk-sh{background:var(--hol);border-color:var(--hol);color:var(--hol-ink)}
 .wk-d.hol .wk-lb,.wk-d.hol .wk-dn{color:var(--hol-tx)}
 .wk-n{font-family:var(--mono);font-size:17px;font-weight:700}
@@ -340,6 +341,10 @@ svg.ic{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .md-ab .ic{width:11px;height:11px;flex:none}
 .md-ab .l{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .md-ab .s{display:none}
+.mday.tp{background:linear-gradient(165deg,rgba(var(--steel-rgb),.42),rgba(var(--steel-rgb),.16) 85%),var(--s1);border-color:rgba(var(--steel-rgb),.6);box-shadow:inset 0 -3px 0 var(--steel)}
+.mday.tp .md-n{color:var(--steel)}
+.mday.tp .md-sh{border-color:rgba(var(--steel-rgb),.6)}
+.mday.tp.out{opacity:.55}
 .mday.abx{border-color:var(--red-border)}
 .mday.abx .md-sh{background:var(--red-dim);border-color:var(--red);color:var(--red)}
 .msum{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
@@ -381,6 +386,10 @@ svg.ic{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-wid
 :root[data-tone="light"] .ym .yh.hl{background:rgba(var(--hol-rgb),.26)}
 .ym .ys.tr{box-shadow:inset 0 0 0 1.5px var(--indigo)}
 .ym .ys.ab{background-image:linear-gradient(var(--steel),var(--steel));background-size:100% 2px;background-position:bottom;background-repeat:no-repeat}
+.ym .yd.tp{background:rgba(var(--steel-rgb),.30);color:var(--steel);font-weight:800}
+.ym .ys.tp{background:rgba(var(--steel-rgb),.50);color:var(--text);font-weight:800}
+.ym .yh.tp{background:rgba(var(--steel-rgb),.16)}
+.legend i.lg-tp{background:rgba(var(--steel-rgb),.5);border-color:var(--steel)}
 .ym .ys.abx{color:var(--red);background-color:var(--red-dim)}
 .ym .yh.abl{color:var(--steel)}
 .legend i.lg-ab{background:var(--s3) linear-gradient(var(--steel),var(--steel)) bottom/100% 3px no-repeat}
@@ -3025,8 +3034,8 @@ function renderOverview(){
     <div class="kpi-f">${ne?(ne.minor||ne.cw?'יום עבודה רגיל':'בלוק '+ne.dur+' שעות')+' · משמרת '+(dutyFor(ne.start)||'—'):''}</div></div>`;
   h+=`<div class="card c-12"><div class="ch"><span class="ibox olive">${ico('i-cal')}</span><h3>השבוע</h3><span class="meta num">${fmtDM(wk0)}–${fmtDM(addDays(wk0,6))}</span><div class="end"><button class="link" data-nav="month">ללוח החודשי${ico('i-chevl')}</button></div></div><div class="wk">`;
   for(let i=0;i<7;i++){
-    const d=addDays(wk0,i),k=isoOf(d),nm=dutyFor(d),hl=HOL_MAP[holKey(d)],t=d.getTime()===TODAY.getTime(),tr=trainingsOn(k).length;
-    h+=`<button class="wk-d${i>=5?' we':''}${isHolDay(hl)?' hol':''}${t?' today':''}" data-day="${k}" aria-label="${dayName(d)} ${fmtDM(d)}, משמרת ${nm||'ללא'}${hl?', '+esc(holDayName(hl)):''}"><span class="wk-dn"><span class="f">${DOW_FULL[i]}</span><span class="s">${DOW_S[i]}</span></span><span class="wk-n">${d.getDate()}</span><span class="wk-sh">${sh1(nm)||'—'}</span>${hl?`<span class="wk-lb">${esc(holDayName(hl))}</span>`:''}${tr?'<i class="wk-tr"></i>':''}</button>`;
+    const d=addDays(wk0,i),k=isoOf(d),nm=dutyFor(d),hl=HOL_MAP[holKey(d)],t=d.getTime()===TODAY.getTime(),tr=trainingsOn(k).length,tp=absDay(d).some(x=>!x.pre);
+    h+=`<button class="wk-d${i>=5?' we':''}${isHolDay(hl)?' hol':''}${tp?' tp':''}${t?' today':''}" data-day="${k}" aria-label="${dayName(d)} ${fmtDM(d)}, משמרת ${nm||'ללא'}${hl?', '+esc(holDayName(hl)):''}"><span class="wk-dn"><span class="f">${DOW_FULL[i]}</span><span class="s">${DOW_S[i]}</span></span><span class="wk-n">${d.getDate()}</span><span class="wk-sh">${sh1(nm)||'—'}</span>${hl?`<span class="wk-lb">${esc(holDayName(hl))}</span>`:''}${tr?'<i class="wk-tr"></i>':''}</button>`;
   }
   h+='</div></div>';
   h+=`<div class="card c-6"><div class="ch"><span class="ibox gold">${ico('i-flag')}</span><h3>חגים ומועדים קרובים</h3></div>`;
@@ -3071,10 +3080,10 @@ function renderMonth(){
   let g=DOW_S.map((d,i)=>`<div class="mdow${i>=5?' we':''}">${d}</div>`).join('');
   for(let i=0;i<weeks*7;i++){
     const d=addDays(start,i),k=isoOf(d),out=d.getMonth()!==calM,w=d.getDay(),we=w===5||w===6;
-    const nm=dutyFor(d),hl=HOL_MAP[holKey(d)],trs=trainingsOn(k),t=d.getTime()===TODAY.getTime(),ab=absDay(d),abx=!!nm&&ab.some(x=>x.t.s===nm);
+    const nm=dutyFor(d),hl=HOL_MAP[holKey(d)],trs=trainingsOn(k),t=d.getTime()===TODAY.getTime(),ab=absDay(d),abx=!!nm&&ab.some(x=>x.t.s===nm),tp=ab.some(x=>!x.pre);
     if(ab.length&&!out)hasAb=true;
     if(!out&&nm&&nm in cnt)cnt[nm]++;
-    let c='mday';if(out)c+=' out';if(we)c+=' we';if(hl)c+=isHolDay(hl)?' hol':' holm';if(t)c+=' today';if(abx)c+=' abx';
+    let c='mday';if(out)c+=' out';if(we)c+=' we';if(hl)c+=isHolDay(hl)?' hol':' holm';if(t)c+=' today';if(tp)c+=' tp';if(abx)c+=' abx';
     g+=`<button class="${c}" data-day="${k}" aria-label="${dayName(d)} ${fmtFull(d)}, משמרת ${nm||'ללא'}${hl?', '+esc(holDayName(hl)):''}${ab.length?', '+esc(absLine(ab)):''}"><span class="md-top"><span class="md-n">${d.getDate()}</span>${nm?`<span class="md-sh">${sh1(nm)}</span>`:''}</span>${hl?`<span class="md-hl${hl.first||hl.lst?'':' cont'}">${esc(holDayName(hl))}</span>`:''}${trs.length?`<span class="md-tr">${ico('i-target')}${esc(trShort(trs[0]))}${trs.length>1?' +'+(trs.length-1):''}</span>`:''}${ab.map(x=>`<span class="md-ab${x.pre?' abp':''}">${ico('i-flag')}${absChip(x)}</span>`).join('')}</button>`;
   }
   const draft=/*@admin*/calY>2026&&!approvedOf(calY)?`סידור ${calY} טרם אושר — מוצג לפי הנוסחה`:''/*/@admin*//*@member*/memHasYear(calY)?'':`סידור ${calY} עוד לא פורסם`/*/@member*/;
@@ -3082,7 +3091,7 @@ function renderMonth(){
     <div class="nav-grp"><button class="nb" data-mnav="-1" ${atMin?'disabled':''} aria-label="החודש הקודם">${ico('i-chevr')}</button><button class="btn btn-gh btn-sm" data-mnav="0">היום</button><button class="nb" data-mnav="1" ${atMax?'disabled':''} aria-label="החודש הבא">${ico('i-chevl')}</button></div></div>
     <div class="card mcard"><div class="mgrid">${g}</div>
     <div class="msum">${SHIFT_NAMES.map(n=>`<span class="tag">משמרת ${n} <b class="num">${cnt[n]}</b></span>`).join('')}</div>
-    <div class="legend"><span><i style="background:rgba(var(--wkd-rgb),.5)"></i>סוף שבוע</span><span><i style="background:var(--hol);border-color:var(--hol)"></i>חג ומועד</span><span><i style="background:var(--indigo)"></i>אימון</span>${hasAb?'<span><i style="background:var(--steel)"></i>טיול</span>':''}<span><i style="background:var(--olive-dim);border-color:var(--olive)"></i>היום</span></div></div>`;
+    <div class="legend"><span><i style="background:rgba(var(--wkd-rgb),.5)"></i>סוף שבוע</span><span><i style="background:var(--hol);border-color:var(--hol)"></i>חג ומועד</span><span><i style="background:var(--indigo)"></i>אימון</span>${hasAb?'<span><i class="lg-tp"></i>טיול</span>':''}<span><i style="background:var(--olive-dim);border-color:var(--olive)"></i>היום</span></div></div>`;
 }
 
 /* ============================================================
@@ -3108,17 +3117,17 @@ function renderYear(){
     for(let c=0;c<cols;c++){
       const wc=c%7>=5,d=c-sd+1;
       if(d<1||d>days){const e=' em'+(wc?' we':'');r1+=`<td class="yd${e}"></td>`;r2+=`<td class="ys${e}"></td>`;L3.push({c:'yh'+e,l:''});continue}
-      const dt=new Date(y,m,d),k=isoOf(dt),nm=dutyFor(dt),hl=HOL_MAP[holKey(dt)],trs=trainingsOn(k),ab=absDay(dt),abx=!!nm&&ab.some(x=>x.t.s===nm);if(ab.length)hasAb=true;
+      const dt=new Date(y,m,d),k=isoOf(dt),nm=dutyFor(dt),hl=HOL_MAP[holKey(dt)],trs=trainingsOn(k),ab=absDay(dt),abx=!!nm&&ab.some(x=>x.t.s===nm),tp=ab.some(x=>!x.pre);if(ab.length)hasAb=true;
       if(nm&&nm in mt){mt[nm]++;tot[nm]++}
       const hd=isHolDay(hl);
-      r1+=`<td class="yd${wc?' we':''}${hd?' hl':''}">${d}</td>`;
+      r1+=`<td class="yd${wc?' we':''}${hd?' hl':''}${tp?' tp':''}">${d}</td>`;
       const bl=balM.get(k);
-      let c2='ys';if(hd)c2+=' hl';else if(hl)c2+=' hlm';else if(wc)c2+=' we';if(trs.length)c2+=' tr';if(ab.length)c2+=' ab';if(abx)c2+=' abx';if(k===todayK)c2+=' td';if(bl)c2+=' bal';
+      let c2='ys';if(hd)c2+=' hl';else if(hl)c2+=' hlm';else if(wc)c2+=' we';if(trs.length)c2+=' tr';if(ab.length)c2+=tp?' tp':' ab';if(abx)c2+=' abx';if(k===todayK)c2+=' td';if(bl)c2+=' bal';
       r2+=`<td class="${c2}" data-day="${k}" title="${fmtDM(dt)} · משמרת ${nm||'—'}${hl?' · '+esc(holDayName(hl))+(hl.com?' ('+COM_NAME[hl.com]+')':''):''}${bl?' · יום איזון':''}${trs.length?' · '+esc(trs.map(trLabel).join(', ')):''}${ab.length?' · '+esc(absLine(ab)):''}">${sh1(nm)}</td>`;
       let lbl='',lc='',full='';
       if(hl&&(hl.first||(d===1&&hd))){lbl=holGridLabel(hl,dt);const hn=holDayName(hl);full=(lbl!==hn?lbl:hn)+(hl.com?' ('+COM_NAME[hl.com]+')':'')}else if(trs.length){lbl=trShort(trs[0]);lc=' trl';full=trs.map(trLabel).join(' · ')}
       else{const z=absDay(dt).filter(x=>!x.pre&&pd(x.t.from).getTime()===dt.getTime());if(z.length){lbl='טיול '+z.map(x=>x.t.s).join(' ');lc=' abl';full=z.map(x=>absText(x.t)).join(' · ')}}
-      L3.push({c:'yh'+yhClass(lbl)+lc+(wc?' we':'')+(hd?' hl':''),l:lbl,f:full});
+      L3.push({c:'yh'+yhClass(lbl)+lc+(wc?' we':'')+(hd?' hl':'')+(tp?' tp':''),l:lbl,f:full});
     }
     r3=yhRow(L3);
     body+=`<tr class="mt"><th class="mn" rowspan="3" scope="row">${MONTHS[m]}</th><td class="rl">תאריך</td>${r1}<td class="tt"></td><td class="tt"></td><td class="tt"></td></tr>`;
@@ -3139,7 +3148,7 @@ function renderYear(){
   v.innerHTML=`<div class="ph"><div><h1>שנת ${y}</h1></div><div class="nav-grp">${badge}<button class="btn btn-gh btn-sm" data-act="export-year">${ico('i-download')}ייצוא</button><button class="nb" data-ynav="-1" ${y<=MIN_YEAR?'disabled':''} aria-label="השנה הקודמת">${ico('i-chevr')}</button><button class="nb" data-ynav="1" ${y>=MAX_YEAR?'disabled':''} aria-label="השנה הבאה">${ico('i-chevl')}</button></div></div>
     <div class="hint">${ico('i-chevr')}<span>החלק לצדדים לכל ימי החודש</span>${ico('i-chevl')}</div>
     <div class="mx"><table class="ym"><thead>${tableHead(cols)}</thead><tbody>${body}</tbody></table></div>
-    <div class="legend"><span><i style="background:rgba(var(--wkd-rgb),.5)"></i>סוף שבוע</span><span><i style="background:var(--hol);border-color:var(--hol)"></i>חג ומועד</span>${balM.size?'<span><i class="lg-bal"></i>יום איזון</span>':''}<span><i style="border-color:var(--indigo)"></i>אימון</span>${hasAb?'<span><i class="lg-ab"></i>טיול (ויום לפני)</span>':''}<span><i style="border-color:var(--olive);border-width:2px"></i>היום</span></div>
+    <div class="legend"><span><i style="background:rgba(var(--wkd-rgb),.5)"></i>סוף שבוע</span><span><i style="background:var(--hol);border-color:var(--hol)"></i>חג ומועד</span>${balM.size?'<span><i class="lg-bal"></i>יום איזון</span>':''}<span><i style="border-color:var(--indigo)"></i>אימון</span>${hasAb?'<span><i class="lg-tp"></i>טיול</span><span><i class="lg-ab"></i>יום לפני טיול</span>':''}<span><i style="border-color:var(--olive);border-width:2px"></i>היום</span></div>
     <div class="gt"><span>סה״כ ${y}:</span><span>א׳ <b>${tot['א׳']}</b></span><span>ב׳ <b>${tot['ב׳']}</b></span><span>ג׳ <b>${tot['ג׳']}</b></span><span class="${sp>1?'st-bad':'st-ok'}">פער <b>${sp}</b></span><span>סך הכל <b>${sum}</b> ימים</span></div>
     <div class="gt gt2"><span>סופי שבוע ${y}:</span><span>א׳ <b>${wc[0]}</b></span><span>ב׳ <b>${wc[1]}</b></span><span>ג׳ <b>${wc[2]}</b></span><span class="${wsp>1?'st-bad':'st-ok'}">פער <b>${wsp}</b></span><span class="${wn?'st-warn':'st-ok'}"${wn?` title="${esc(wi.consec.map(c=>wkConsecText(y,c)).join(' · '))}"`:''}>${wn?(wn===1?'סוף שבוע אחד ברצף':wn+' סופי שבוע ברצף'):'בלי סוף שבוע ברצף'}</span>${hn?`<span class="st-warn" title="${esc(wi.holWeek.map(c=>wkHolText(y,c)).join(' · '))}">${hn===1?'חג ושבת באותו שבוע':hn+' פעמים חג ושבת באותו שבוע'}</span>`:''}</div>`;
 }
@@ -3267,16 +3276,16 @@ function renderNext(keep){
     for(let c=0;c<cols;c++){
       const wc=c%7>=5,d=c-sd+1;
       if(d<1||d>days){const e=' em'+(wc?' we':'');r1+=`<td class="yd${e}"></td>`;r2+=`<td class="ys dc${e}"></td>`;L3.push({c:'yh'+e,l:''});continue}
-      const dt=new Date(TARGET_YEAR,m,d),k=isoOf(dt),hl=HOL_MAP[holKey(dt)],nm=DRAFT_MAP[k]||null,trs=trainingsOn(k),bl=balM.get(k),ab=absDay(dt),abx=!!nm&&ab.some(x=>x.t.s===nm);
+      const dt=new Date(TARGET_YEAR,m,d),k=isoOf(dt),hl=HOL_MAP[holKey(dt)],nm=DRAFT_MAP[k]||null,trs=trainingsOn(k),bl=balM.get(k),ab=absDay(dt),abx=!!nm&&ab.some(x=>x.t.s===nm),tp=ab.some(x=>!x.pre);
       if(nm&&nm in mt){mt[nm]++;tot[nm]++}
       const hd=isHolDay(hl);
-      r1+=`<td class="yd${wc?' we':''}${hd?' hl':''}">${d}</td>`;
-      let c2='ys dc';if(hd)c2+=' hl';else if(wc)c2+=' we';if(!nm)c2+=' gap';if(nm!==(base[k]||null))c2+=' chg';if(bl)c2+=' bal';if(ab.length)c2+=' ab';if(abx)c2+=' abx';
+      r1+=`<td class="yd${wc?' we':''}${hd?' hl':''}${tp?' tp':''}">${d}</td>`;
+      let c2='ys dc';if(hd)c2+=' hl';else if(wc)c2+=' we';if(!nm)c2+=' gap';if(nm!==(base[k]||null))c2+=' chg';if(bl)c2+=' bal';if(ab.length)c2+=tp?' tp':' ab';if(abx)c2+=' abx';
       r2+=`<td class="${c2}" data-draftday="${k}" title="${fmtDM(dt)} · ${nm?'משמרת '+nm:'ללא משמרת'}${hl?' · '+esc(holDayName(hl))+(hl.com?' ('+COM_NAME[hl.com]+')':''):''}${bl?' · יום איזון: ממשמרת '+bl.from+' למשמרת '+bl.to:''}${pkM.has(k)?' · '+esc(pkM.get(k)):''}${ab.length?' · '+esc(absLine(ab)):''}">${sh1(nm)}</td>`;
       let lbl='',lc='',full='';
       if(hl&&(hl.first||(d===1&&hd))){lbl=holGridLabel(hl,dt);const hn=holDayName(hl);full=(lbl!==hn?lbl:hn)+(hl.com?' ('+COM_NAME[hl.com]+')':'')}else if(trs.length){lbl=trShort(trs[0]);lc=' trl';full=trs.map(trLabel).join(' · ')}
       else{const z=absDay(dt).filter(x=>!x.pre&&pd(x.t.from).getTime()===dt.getTime());if(z.length){lbl='טיול '+z.map(x=>x.t.s).join(' ');lc=' abl';full=z.map(x=>absText(x.t)).join(' · ')}}
-      L3.push({c:'yh'+yhClass(lbl)+lc+(wc?' we':'')+(hd?' hl':''),l:lbl,f:full});
+      L3.push({c:'yh'+yhClass(lbl)+lc+(wc?' we':'')+(hd?' hl':'')+(tp?' tp':''),l:lbl,f:full});
     }
     r3=yhRow(L3);
     body+=`<tr class="mt"><th class="mn" rowspan="3" scope="row">${MONTHS[m]}</th><td class="rl">תאריך</td>${r1}<td class="tt"></td><td class="tt"></td><td class="tt"></td></tr>`;
