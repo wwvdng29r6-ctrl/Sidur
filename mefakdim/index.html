@@ -1651,11 +1651,13 @@ function applyPicksV3(y,a,holDay){
 // ישירות, או דרך המשמרת השלישית. סה״כ הימים של כל משמרת לא משתנה, ובלוקי החג לא זזים.
 const NOBLK=-99999;
 // ---- טיולים ואילוצים (מגרסה 11): ימים שמשמרת לא עובדת — הימים עצמם, ובטיול גם היום שלפני (pre). כלל קשיח. ----
-// ABSENCES: [{id,s:'ב׳',from:'2027-9-5',to:'2027-9-7',name:'טיול יחידה',pre:1}] — נשמרים ומסונכרנים כמו שאר הנתונים
+// ABSENCES: [{id,s:'ג׳',from:'2027-9-5',to:'2027-9-7',name:'טיול לאילת',pre:1}] — נשמרים ומסונכרנים כמו שאר הנתונים
 // טיולי אילת 2027 (rev — גרסת הנתונים שבה הטיול נוסף; בנתונים מגרסה ישנה יותר הוא נוסף במעבר)
-const ABS_SEED=[{id:1,s:'ב׳',from:'2027-9-5',to:'2027-9-7',name:'טיול לאילת',pre:1,rev:11},{id:2,s:'א׳',from:'2027-9-26',to:'2027-9-28',name:'טיול לאילת',pre:1,rev:11},{id:3,s:'ג׳',from:'2027-11-2',to:'2027-11-4',name:'טיול לאילת',pre:1,rev:12}];
+const ABS_SEED=[{id:1,s:'ג׳',from:'2027-9-5',to:'2027-9-7',name:'טיול לאילת',pre:1,rev:11},{id:2,s:'א׳',from:'2027-9-26',to:'2027-9-28',name:'טיול לאילת',pre:1,rev:11},{id:3,s:'ב׳',from:'2027-11-2',to:'2027-11-4',name:'טיול לאילת',pre:1,rev:12}];
+// גרסה 14: הטיולים של ב׳ ו־ג׳ הוחלפו — ג׳ 5–7.9 (במקום ב׳), ב׳ 2–4.11 (במקום ג׳)
+const ABS_SWAP14=[['ב׳','2027-9-5','2027-9-7','ג׳'],['ג׳','2027-11-2','2027-11-4','ב׳']];
 const absSeed=()=>ABS_SEED.map(({rev,...t})=>Object.assign({},t));
-let ABSENCES=absSeed(),absSeq=ABS_SEED.length+1,_absOld=null,_absAdded=[];
+let ABSENCES=absSeed(),absSeq=ABS_SEED.length+1,_absOld=null,_absAdded=[],_absSwap=[];
 const absFirst=t=>addDays(pd(t.from),t.pre?-1:0);
 function sortAbs(){ABSENCES.sort((a,b)=>(pd(a.from)-pd(b.from))||(a.id-b.id))}
 // מפת הימים החסומים בשנה y: ביט לכל משמרת (null — אין)
