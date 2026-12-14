@@ -1809,11 +1809,13 @@ function applyPicksV3(y,a,holDay){
 // ישירות, או דרך המשמרת השלישית. סה״כ הימים של כל משמרת לא משתנה, ובלוקי החג לא זזים.
 const NOBLK=-99999;
 // ---- טיולים ואילוצים (מגרסה 11): ימים שמשמרת לא עובדת — הימים עצמם, ובטיול גם היום שלפני (pre). כלל קשיח. ----
-// ABSENCES: [{id,s:'ב׳',from:'2027-9-5',to:'2027-9-7',name:'טיול יחידה',pre:1}] — נשמרים ומסונכרנים כמו שאר הנתונים
+// ABSENCES: [{id,s:'ג׳',from:'2027-9-5',to:'2027-9-7',name:'טיול לאילת',pre:1}] — נשמרים ומסונכרנים כמו שאר הנתונים
 // טיולי אילת 2027 (rev — גרסת הנתונים שבה הטיול נוסף; בנתונים מגרסה ישנה יותר הוא נוסף במעבר)
-const ABS_SEED=[{id:1,s:'ב׳',from:'2027-9-5',to:'2027-9-7',name:'טיול לאילת',pre:1,rev:11},{id:2,s:'א׳',from:'2027-9-26',to:'2027-9-28',name:'טיול לאילת',pre:1,rev:11},{id:3,s:'ג׳',from:'2027-11-2',to:'2027-11-4',name:'טיול לאילת',pre:1,rev:12}];
+const ABS_SEED=[{id:1,s:'ג׳',from:'2027-9-5',to:'2027-9-7',name:'טיול לאילת',pre:1,rev:11},{id:2,s:'א׳',from:'2027-9-26',to:'2027-9-28',name:'טיול לאילת',pre:1,rev:11},{id:3,s:'ב׳',from:'2027-11-2',to:'2027-11-4',name:'טיול לאילת',pre:1,rev:12}];
+// גרסה 14: הטיולים של ב׳ ו־ג׳ הוחלפו — ג׳ 5–7.9 (במקום ב׳), ב׳ 2–4.11 (במקום ג׳)
+const ABS_SWAP14=[['ב׳','2027-9-5','2027-9-7','ג׳'],['ג׳','2027-11-2','2027-11-4','ב׳']];
 const absSeed=()=>ABS_SEED.map(({rev,...t})=>Object.assign({},t));
-let ABSENCES=absSeed(),absSeq=ABS_SEED.length+1,_absOld=null,_absAdded=[];
+let ABSENCES=absSeed(),absSeq=ABS_SEED.length+1,_absOld=null,_absAdded=[],_absSwap=[];
 const absFirst=t=>addDays(pd(t.from),t.pre?-1:0);
 function sortAbs(){ABSENCES.sort((a,b)=>(pd(a.from)-pd(b.from))||(a.id-b.id))}
 // מפת הימים החסומים בשנה y: ביט לכל משמרת (null — אין)
@@ -2623,10 +2625,11 @@ const STORE_KEY='sidur-avoda-v1';
 // 8 = אחרי שישי-שבת המשמרת שסגרה שבת עובדת יום אחד בשבוע שאחרי (כלל רך) · חגי העדות לא נכנסים לכללי סופי השבוע
 // 9 = בשום מצב לא 13 משמרות בחודש לאותה משמרת (עד 12) — כלל קשיח, וטיוטה עם חודש כזה לא מאושרת
 // 10 = הסבב ממשיך ברצף את סידור 2026 (שבוע 27.12–2.1 כמו בסידור) — הטיוטה ותוכנית המנוע נבנות מחדש על הסדר הזה
-// 11 = טיולים ואילוצים: משמרת לא עובדת בימי הטיול וביום שלפני (כלל קשיח) · ב׳ 5–7.9.2027 · א׳ 26–28.9.2027
+// 11 = טיולים ואילוצים: משמרת לא עובדת בימי הטיול וביום שלפני (כלל קשיח) · ב׳ 5–7.9.2027 · א׳ 26–28.9.2027 (ב־14 הוחלף)
 // 12 = טיול לאילת של ג׳ 2–4.11.2027 (לא עובדת 1–4.11) · טיולי אילת בשם הנכון
 // 13 = סידור מאושר שמשבץ משמרת בזמן טיול מתוקן (רק הימים שצריך) — הטיול גובר על האישור
-const DATA_REV=13;let _migNote=false,_migSave=false,_migAtz=false,_migCont=false,_migAp=false;
+// 14 = הטיולים של ב׳ ו־ג׳ הוחלפו: ג׳ 5–7.9.2027 · ב׳ 2–4.11.2027 — הטיוטה והסידור המאושר מתעדכנים
+const DATA_REV=14;let _migNote=false,_migSave=false,_migAtz=false,_migCont=false,_migAp=false;
 let _saveT=null,_savedAt=null;
 // at: זמן השמירה. נתונים שהגיעו מהסנכרון נשמרים עם הזמן שלהם, כדי שלא ייראו כשינוי חדש של המכשיר הזה.
 function snapshot(at){
@@ -2662,11 +2665,13 @@ function applyState(d){
   if(isObj(d.histEdits))Object.keys(d.histEdits).forEach(y=>{const e=d.histEdits[y];if(!isObj(e))return;const o={};Object.keys(e).forEach(n=>{if(SHIFT_NAMES.includes(e[n]))o[n]=e[n]});if(Object.keys(o).length)HIST_EDITS[+y]=o});
   TOT_EDITS={};
   if(isObj(d.totEdits))Object.keys(d.totEdits).forEach(y=>{const e=d.totEdits[y];if(!isObj(e))return;const o={};SHIFT_NAMES.forEach(n=>{const v=e[n];if(typeof v==='number'&&isFinite(v)&&v>=0&&v<=366)o[n]=Math.round(v)});if(Object.keys(o).length)TOT_EDITS[+y]=o});
-  // טיולים: נתונים מגרסה 10 ומטה (בלי השדה) מקבלים את הטיולים הידועים (ב׳ 5–7.9, א׳ 26–28.9.2027)
-  // גרסה 11: נוספים הטיולים שהתווספו אחריה (ג׳ 2–4.11.2027), וטיולי אילת שנשמרו בשם "טיול יחידה" מקבלים את השם הנכון.
+  // טיולים: נתונים מגרסה 10 ומטה (בלי השדה) מקבלים את הטיולים הידועים (ג׳ 5–7.9, א׳ 26–28.9, ב׳ 2–4.11.2027)
+  // עד גרסה 13: הטיולים של ב׳ ו־ג׳ מתחלפים (ב׳ 5–7.9 ← ג׳, ג׳ 2–4.11 ← ב׳).
+  // גרסה 11 ואילך: נוספים הטיולים שהתווספו אחריה, וטיולי אילת שנשמרו בשם "טיול יחידה" מקבלים את השם הנכון.
   // _absOld — הטיולים כפי שהיו בנתונים, כדי לזהות במעבר טיוטה שנבנתה לפיהם
   const rev=+d.dataRev||0,stored=Array.isArray(d.absences)?d.absences.filter(absOk).map(absNorm):null;
-  ABSENCES=stored||absSeed();_absOld=rev<DATA_REV?(stored||[]).map(t=>Object.assign({},t)):null;_absAdded=[];
+  ABSENCES=stored||absSeed();_absOld=rev<DATA_REV?(stored||[]).map(t=>Object.assign({},t)):null;_absAdded=[];_absSwap=[];
+  if(stored&&rev<14)ABS_SWAP14.map(([S,f,e])=>ABSENCES.find(t=>t.s===S&&t.from===f&&t.to===e)).forEach((t,i)=>{if(t){t.s=ABS_SWAP14[i][3];_absSwap.push(t)}});
   absSeq=Math.max(typeof d.absSeq==='number'?d.absSeq:1,1,...ABSENCES.map(t=>t.id+1));
   if(stored&&rev<DATA_REV)for(const z of ABS_SEED){
     const same=ABSENCES.find(t=>t.s===z.s&&t.from===z.from&&t.to===z.to);
@@ -2721,9 +2726,9 @@ function migrateVerified(rev){
     _migAtz=diffCount(m0,curDraft())>0?(rev<6?'atz':rev):false; // מגרסה 6 ואילך: הגרסה הישנה — ההודעה מונה את כל הכללים מאז
     if(_migCont)_migCont.draft=diffCount(m0,curDraft());
   }
-  // עד גרסה 12: סידור מאושר שמשבץ משמרת בזמן טיול — מתוקן. טיוטה שהייתה זהה לו, או שנבנתה מחדש לפי הנוסחה בלי עריכה
-  // (כמו במעבר לגרסה 12, אחרי האישור) — מתעדכנת איתו, והסידור נשאר "מאושר ופעיל"
-  if(rev<13){const r=apFixBans();if(r.length){_migAp=r;if((apSame||drBase)&&r.some(o=>o.y===TARGET_YEAR)){DRAFT_MAP=Object.assign({},approvedOf(TARGET_YEAR));DRAFT_YEAR=TARGET_YEAR}}}
+  // סידור מאושר שמשבץ משמרת בזמן טיול (טיול שנוסף או הוחלף אחרי האישור) — מתוקן. טיוטה שהייתה זהה לו, או שנבנתה
+  // מחדש לפי הנוסחה בלי עריכה (כמו במעבר לגרסה 12, אחרי האישור) — מתעדכנת איתו, והסידור נשאר "מאושר ופעיל"
+  {const r=apFixBans();if(r.length){_migAp=r;if((apSame||drBase)&&r.some(o=>o.y===TARGET_YEAR)){DRAFT_MAP=Object.assign({},approvedOf(TARGET_YEAR));DRAFT_YEAR=TARGET_YEAR}}}
   bumpData();if(rev<2)_migNote=true;else _migSave=true;
 }
 // סידור מאושר שמשבץ משמרת בימי טיול (או ביום שלפני) — רק הימים שצריך מוחלפים, באותה דרך שהצ׳אט מתקן טיוטה
@@ -2744,6 +2749,7 @@ function apFixBans(){
   }
   bumpData();return out;
 }
+const absSwapText=()=>'הטיולים של ב׳ ו־ג׳ הוחלפו: '+_absSwap.map(absText).join(' · ')+'.'+(curDraft()?' הטיוטה עודכנה.':'');
 const apFixText=r=>r.map(o=>'הסידור המאושר של '+o.y+' עודכן לפי הטיולים: '+(o.n===1?'יום אחד הוחלף':o.n+' ימים הוחלפו')+', כך שאף משמרת לא עובדת בימי הטיול וביום שלפני.').join(' ');
 // הסבב הבסיסי עדיין בסדר הישן (א׳14 · ב׳7 · ג׳0), שלא ממשיך את סידור 2026
 const OLD_BASE_OFFS={'א׳':14,'ב׳':7,'ג׳':0};
@@ -4520,7 +4526,7 @@ function chatParse(raw){
   if(has(/תאזן|איזון|פער|לא שווה|לא מאוזן|יותר מדי ימים|יותר ימים/))return set('bal'),done();
   return p;
 }
-const CHAT_HELP='אני מתקן את טיוטת השנה הבאה לפי מה שתכתוב. כל שינוי נשמר מיד, ואפשר לבטל אותו בלחיצה.\nאפשר לכתוב למשל:\n· טיול יחידה ב׳ 5.9–7.9 (נשמר — לא עובדים בימים האלה ויום לפני)\n· משמרת ב׳ בקורס 10.8–14.8\n· תעביר את 9.3 לג׳\n· ב־12.3 לא א׳\n· תחליף בין 3.5 ל־10.5\n· תן את שבועות לא׳ / פסח לפי המנוע\n· תאזן את הסה״כ / תאזן את סופי השבוע / תפרק רצפים / תתקן שבועות עמוסים\n· מה לא בסדר בסידור? / מי עובד ב־12.3? / כמה ימים יש לב׳ במרץ?\n· בטל את השינוי האחרון';
+const CHAT_HELP='אני מתקן את טיוטת השנה הבאה לפי מה שתכתוב. כל שינוי נשמר מיד, ואפשר לבטל אותו בלחיצה.\nאפשר לכתוב למשל:\n· טיול יחידה ג׳ 5.9–7.9 (נשמר — לא עובדים בימים האלה ויום לפני)\n· משמרת ב׳ בקורס 10.8–14.8\n· תעביר את 9.3 לג׳\n· ב־12.3 לא א׳\n· תחליף בין 3.5 ל־10.5\n· תן את שבועות לא׳ / פסח לפי המנוע\n· תאזן את הסה״כ / תאזן את סופי השבוע / תפרק רצפים / תתקן שבועות עמוסים\n· מה לא בסדר בסידור? / מי עובד ב־12.3? / כמה ימים יש לב׳ במרץ?\n· בטל את השינוי האחרון';
 function chatRun(p){
   const a=p.args||{},y=TARGET_YEAR;
   switch(p.intent){
@@ -4991,7 +4997,7 @@ function doRestore(file){
     try{
       const d=JSON.parse(r.result);
       if(!d||d.app!=='sidur-avoda')throw new Error('bad');
-      SCHEDULES=[freshBase()];applyState(d);sortTr();pendingGen=null;_migNote=_migSave=_migAtz=_migCont=_migAp=false;persistNow();
+      SCHEDULES=[freshBase()];applyState(d);sortTr();pendingGen=null;_migNote=_migSave=_migAtz=_migCont=_migAp=false;_absSwap=[];persistNow();
       closeModal('setOv');refresh();toast(SYNC.code?'הגיבוי שוחזר ונשלח למכשירים המסונכרנים':'הגיבוי שוחזר');
     }catch(e){toast('הקובץ אינו גיבוי תקין של אפליקציה זו')}
   };
@@ -5303,7 +5309,7 @@ function syncApply(node,keep){
     if(keep&&_savedAt){flushSave();syncKeepPrev(JSON.stringify(snapshot(_savedAt)),_savedAt,'here')}
     clearTimeout(_saveT);_saveT=null;_sGen++;
     SCHEDULES=[freshBase()];applyState(d);sortTr();pendingGen=null;
-    const mig=_migNote||_migSave;_migNote=_migSave=_migAtz=_migCont=_migAp=false;
+    const mig=_migNote||_migSave;_migNote=_migSave=_migAtz=_migCont=_migAp=false;_absSwap=[];
     SYNC.at=node.at;
     if(mig)persistNow(); // נתונים מגרסה קודמת הומרו לכללים הנוכחיים — נשלחים בחזרה
     else{persistNow(node.at);SYNC.dirty=0}
@@ -5374,7 +5380,7 @@ function syncPrevRestore(btn){
   if(!armTap('sync-prev',btn,ico('i-alert')+(SYNC.code?'לחץ שוב — תחזור ותישלח לכל המכשירים':'לחץ שוב לשחזור')))return;
   flushSave();
   const cat=_savedAt||Date.now(),cur=JSON.stringify(snapshot(cat));
-  _sGen++;SCHEDULES=[freshBase()];applyState(d);sortTr();pendingGen=null;_migNote=_migSave=_migAtz=_migCont=_migAp=false;
+  _sGen++;SCHEDULES=[freshBase()];applyState(d);sortTr();pendingGen=null;_migNote=_migSave=_migAtz=_migCont=_migAp=false;_absSwap=[];
   persistNow();                  // גרסה חדשה — נשלחת לכל המכשירים
   syncKeepPrev(cur,cat,'here');  // החלפה הדדית — אפשר לחזור שוב
   syncRender();refresh();toast('הגרסה הקודמת שוחזרה');
@@ -6645,8 +6651,8 @@ function init(){
   loadState();
   chatLoad();
   if(_migNote){_migNote=false;_migSave=false;persistNow();setTimeout(()=>toast('נתוני 2024–2026 עודכנו לפי הסידורים המאומתים — כדאי להריץ שוב את מנוע ההוגנות',7000),700)}
-  else if(_migSave){_migSave=false;persistNow();const t=[_migAtz?migRulesText(_migAtz):'',_migCont?contMigText(_migCont):'',_migAp?apFixText(_migAp):''].filter(Boolean).join(' ').replace(/ הטיוטה עודכנה\.(?=.*הטיוטה (?:עודכנה|נבנתה))/,'');if(t)setTimeout(()=>toast(t,t.length>140?11000:6500),700)}
-  _migAtz=_migCont=_migAp=false;
+  else if(_migSave){_migSave=false;persistNow();const t=[_absSwap.length?absSwapText():'',_migAtz?migRulesText(_migAtz):'',_migCont?contMigText(_migCont):'',_migAp?apFixText(_migAp):''].filter(Boolean).join(' ').replace(/ הטיוטה עודכנה\.(?=.*הטיוטה (?:עודכנה|נבנתה))/,'');if(t)setTimeout(()=>toast(t,t.length>140?11000:6500),700)}
+  _migAtz=_migCont=_migAp=false;_absSwap=[];
   sortTr();
   shLoad();
   /*/@admin*/
