@@ -335,6 +335,13 @@ svg.ic{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .md-hl.cont{opacity:.88}
 .md-tr{display:flex;align-items:center;gap:3px;font-size:10px;font-weight:700;color:var(--indigo);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .md-tr .ic{width:11px;height:11px}
+.md-ab{display:flex;align-items:center;gap:3px;min-width:0;font-size:10px;font-weight:700;color:var(--steel)}
+.md-ab.abp{opacity:.8;font-weight:600}
+.md-ab .ic{width:11px;height:11px;flex:none}
+.md-ab .l{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.md-ab .s{display:none}
+.mday.abx{border-color:var(--red-border)}
+.mday.abx .md-sh{background:var(--red-dim);border-color:var(--red);color:var(--red)}
 .msum{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 .legend{display:flex;flex-wrap:wrap;gap:8px 14px;margin-top:12px;font-size:11px;color:var(--dim);font-weight:600}
 .legend span{display:inline-flex;align-items:center;gap:6px}
@@ -373,6 +380,10 @@ svg.ic{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-wid
 :root[data-tone="light"] .ym .yd.hl{background:rgba(var(--hol-rgb),.42)}
 :root[data-tone="light"] .ym .yh.hl{background:rgba(var(--hol-rgb),.26)}
 .ym .ys.tr{box-shadow:inset 0 0 0 1.5px var(--indigo)}
+.ym .ys.ab{background-image:linear-gradient(var(--steel),var(--steel));background-size:100% 2px;background-position:bottom;background-repeat:no-repeat}
+.ym .ys.abx{color:var(--red);background-color:var(--red-dim)}
+.ym .yh.abl{color:var(--steel)}
+.legend i.lg-ab{background:var(--s3) linear-gradient(var(--steel),var(--steel)) bottom/100% 3px no-repeat}
 .ym .ys.td{box-shadow:inset 0 0 0 2px var(--olive)}
 .ym .em{background:transparent}
 .ym .em.we{background:rgba(var(--wkd-rgb),.34)}
@@ -385,6 +396,7 @@ svg.ic{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .ym .dc.gap{background:var(--red-dim);box-shadow:inset 0 0 0 1px var(--red-border)}
 .ym .dc.em{cursor:default}
 .ym .ys.bal{background-image:radial-gradient(circle,var(--olive-2) 0 2px,transparent 2.6px);background-size:8px 8px;background-position:right 1px top 1px;background-repeat:no-repeat}
+.ym .ys.ab.bal{background-image:radial-gradient(circle,var(--olive-2) 0 2px,transparent 2.6px),linear-gradient(var(--steel),var(--steel));background-size:8px 8px,100% 2px;background-position:right 1px top 1px,bottom;background-repeat:no-repeat}
 .ym .ys.hl.bal{background-image:radial-gradient(circle,var(--hol-ink) 0 2px,transparent 2.6px)}
 .legend i.lg-bal{background:var(--s3) radial-gradient(circle,var(--olive-2) 0 2.5px,transparent 3px) no-repeat center}
 @media(hover:hover) and (pointer:fine){.ym .dc.em:hover{outline:none}}
@@ -770,8 +782,10 @@ dialog.ovd>.ov{position:absolute}
   .md-top{flex-direction:column;align-items:flex-start;gap:3px}
   .md-n{font-size:11.5px}
   .md-sh{min-width:20px;height:19px;font-size:11px;border-radius:6px;padding:0 4px}
-  .md-hl,.md-tr{font-size:8.5px}
-  .md-tr .ic{display:none}
+  .md-hl,.md-tr,.md-ab{font-size:8.5px}
+  .md-tr .ic,.md-ab .ic{display:none}
+  .md-ab .l{display:none}
+  .md-ab .s{display:block;line-height:1.15}
   .ht-h,.ht-r{grid-template-columns:minmax(0,1fr) 31px 31px 31px 35px 18px;gap:5px;padding:8px 7px}
   .sc{min-width:29px}
   .sc.nu{min-width:33px}
@@ -1603,6 +1617,10 @@ const absOn=(d,S)=>ABSENCES.find(t=>t.s===SHIFT_NAMES[S]&&d>=absFirst(t)&&d<=pd(
 function banOver(a,rc){const out=[];if(!rc.ban)return out;for(let i=0;i<rc.N;i++)if(a[i]>=0&&banned(rc,i,a[i]))out.push({i,S:a[i]});return out}
 // "משמרת ב׳ — טיול יחידה 5–7.9 (לא עובדת 4–7.9)"
 function absText(t){const s=pd(t.from),e=pd(t.to),f=absFirst(t);return 'משמרת '+t.s+' — '+t.name+' '+fmtDM(s)+(e>s?'–'+fmtDM(e):'')+(t.pre?' (לא עובדת '+fmtDM(f)+'–'+fmtDM(e)+')':'')}
+// הטיולים שנוגעים ליום (לתצוגה בלוח): pre — היום שלפני הטיול, שבו המשמרת כבר לא עובדת
+const absDay=d=>ABSENCES.filter(t=>d>=absFirst(t)&&d<=pd(t.to)).map(t=>({t,pre:d<pd(t.from)}));
+const absChip=x=>`<span class="l">${esc(x.t.s+' · '+(x.pre?'יום לפני '+x.t.name:x.t.name))}</span><span class="s">${esc(x.t.s+(x.pre?' לפני טיול':' בטיול'))}</span>`;
+const absLine=l=>l.map(x=>'משמרת '+x.t.s+(x.pre?' — יום לפני '+x.t.name+', לא עובדת':' — '+x.t.name)).join(' · ');
 const banOverText=(y,l)=>l.map(o=>{const d=dayAt(y,o.i),t=absOn(d,o.S);return fmtDM(d)+' משמרת '+SHIFT_NAMES[o.S]+(t?' ('+t.name+')':'')}).join(' · ');
 function runCtx(y){
   const N=daysIn(y),j1=new Date(y,0,1),blk=new Int32Array(N).fill(NOBLK),wd=new Uint8Array(N);
@@ -2393,7 +2411,8 @@ const STORE_KEY='sidur-avoda-v1';
 // 10 = הסבב ממשיך ברצף את סידור 2026 (שבוע 27.12–2.1 כמו בסידור) — הטיוטה ותוכנית המנוע נבנות מחדש על הסדר הזה
 // 11 = טיולים ואילוצים: משמרת לא עובדת בימי הטיול וביום שלפני (כלל קשיח) · ב׳ 5–7.9.2027 · א׳ 26–28.9.2027
 // 12 = טיול לאילת של ג׳ 2–4.11.2027 (לא עובדת 1–4.11) · טיולי אילת בשם הנכון
-const DATA_REV=12;let _migNote=false,_migSave=false,_migAtz=false,_migCont=false;
+// 13 = סידור מאושר שמשבץ משמרת בזמן טיול מתוקן (רק הימים שצריך) — הטיול גובר על האישור
+const DATA_REV=13;let _migNote=false,_migSave=false,_migAtz=false,_migCont=false,_migAp=false;
 let _saveT=null,_savedAt=null;
 // at: זמן השמירה. נתונים שהגיעו מהסנכרון נשמרים עם הזמן שלהם, כדי שלא ייראו כשינוי חדש של המכשיר הזה.
 function snapshot(at){
@@ -2453,8 +2472,9 @@ function applyState(d){
 // בכל מעבר: טיוטה שלא נערכה ידנית (זהה לנוסחה + ימי איזון) נבנית מחדש לפי הבסיס החדש, כולל בחירות ידניות לחגים.
 function migrateVerified(rev){
   if(rev<2)[2024,2025,2026].forEach(y=>{delete HIST_EDITS[y];delete TOT_EDITS[y]});
-  const m=curDraft(),cont=rev<10&&contOld();
+  const m=curDraft(),cont=rev<10&&contOld(),ap0=approvedOf(TARGET_YEAR),apSame=!!(m&&ap0&&diffCount(m,ap0)===0);
   if(!m&&cont)_migCont=contRebase();
+  let drBase=false;
   if(m){
     const m0=Object.assign({},m);
     // הבסיס הישן מחושב לפי הטיולים שהיו אז (עד גרסה 10 — בלי טיולים)
@@ -2482,13 +2502,35 @@ function migrateVerified(rev){
     ABSENCES=absNow;bumpData();
     // עד גרסה 9: הסבב לא המשיך את 2026 — עוברים לסבב שממשיך אותו (תוכנית מנוע שנבנתה על הסבב הישן מבוטלת)
     if(cont){_migCont=contRebase();if(!wasBase){_migCont.pins=rebaseDraft(m0,draftPins());_migCont.edited=true}}
-    if(wasBase)newDraft();else draftRulesFix();
+    drBase=wasBase;if(wasBase)newDraft();else draftRulesFix();
     // ההודעה אחרי המעבר: עצמאות (מגרסה ישנה מ־6), או הכללים החדשים מאז (6 — חג כמו שבת; 7 — יום אחד אחרי שישי-שבת)
     _migAtz=diffCount(m0,curDraft())>0?(rev<6?'atz':rev):false; // מגרסה 6 ואילך: הגרסה הישנה — ההודעה מונה את כל הכללים מאז
     if(_migCont)_migCont.draft=diffCount(m0,curDraft());
   }
+  // עד גרסה 12: סידור מאושר שמשבץ משמרת בזמן טיול — מתוקן. טיוטה שהייתה זהה לו, או שנבנתה מחדש לפי הנוסחה בלי עריכה
+  // (כמו במעבר לגרסה 12, אחרי האישור) — מתעדכנת איתו, והסידור נשאר "מאושר ופעיל"
+  if(rev<13){const r=apFixBans();if(r.length){_migAp=r;if((apSame||drBase)&&r.some(o=>o.y===TARGET_YEAR)){DRAFT_MAP=Object.assign({},approvedOf(TARGET_YEAR));DRAFT_YEAR=TARGET_YEAR}}}
   bumpData();if(rev<2)_migNote=true;else _migSave=true;
 }
+// סידור מאושר שמשבץ משמרת בימי טיול (או ביום שלפני) — רק הימים שצריך מוחלפים, באותה דרך שהצ׳אט מתקן טיוטה
+function apFixBans(){
+  const out=[];
+  for(const k of Object.keys(APPROVED)){
+    const y=+k,ap=approvedOf(y);if(!ap||y<=2026||y>MAX_YEAR)continue;
+    const rc=runCtx(y),a=Int8Array.from({length:rc.N},(_,i)=>SHIFT_NAMES.indexOf(ap[isoOf(dayAt(y,i))]||''));
+    if(!banOver(a,rc).length)continue;
+    // אותו תיקון כמו בפעולה מהצ׳אט: טיולים, רצפים, סופי שבוע (אם הורעו), שבועות עמוסים, עד 12 בחודש והסה״כ כמו שהיה
+    const x={y,N:rc.N,rc,a,fz:new Uint8Array(rc.N),a0:Int8Array.from(a),c0:cntOf(a),wk0:wkInfo(wkCtx(y),i=>a[i]),slots:balanceSlots(y),set:new Set()},a0=x.a0;
+    chatSettle(x);
+    const m=Object.assign({},ap);let n=0;
+    for(let i=0;i<rc.N;i++)if(a[i]!==a0[i]&&a[i]>=0){m[isoOf(dayAt(y,i))]=SHIFT_NAMES[a[i]];n++}
+    if(!n)continue;
+    APPROVED[y]=m;if(APPROVED_BAL[y])APPROVED_BAL[y]=APPROVED_BAL[y].filter(b=>m[b.iso]===b.to);
+    out.push({y,n});
+  }
+  bumpData();return out;
+}
+const apFixText=r=>r.map(o=>'הסידור המאושר של '+o.y+' עודכן לפי הטיולים: '+(o.n===1?'יום אחד הוחלף':o.n+' ימים הוחלפו')+', כך שאף משמרת לא עובדת בימי הטיול וביום שלפני.').join(' ');
 // הסבב הבסיסי עדיין בסדר הישן (א׳14 · ב׳7 · ג׳0), שלא ממשיך את סידור 2026
 const OLD_BASE_OFFS={'א׳':14,'ב׳':7,'ג׳':0};
 function contOld(){const b=SCHEDULES.find(v=>v.id===BASE_VERSION.id);return !!b&&b.shifts.every(x=>OLD_BASE_OFFS[x.name]===x.off)}
@@ -2820,21 +2862,22 @@ function renderMonth(){
   if(calY<MIN_YEAR){calY=MIN_YEAR;calM=0}
   if(calY>MAX_YEAR){calY=MAX_YEAR;calM=11}
   const first=new Date(calY,calM,1),days=new Date(calY,calM+1,0).getDate(),start=addDays(first,-first.getDay()),weeks=Math.ceil((first.getDay()+days)/7);
-  const atMin=calY===MIN_YEAR&&calM===0,atMax=calY===MAX_YEAR&&calM===11,cnt={'א׳':0,'ב׳':0,'ג׳':0};
+  const atMin=calY===MIN_YEAR&&calM===0,atMax=calY===MAX_YEAR&&calM===11,cnt={'א׳':0,'ב׳':0,'ג׳':0};let hasAb=false;
   let g=DOW_S.map((d,i)=>`<div class="mdow${i>=5?' we':''}">${d}</div>`).join('');
   for(let i=0;i<weeks*7;i++){
     const d=addDays(start,i),k=isoOf(d),out=d.getMonth()!==calM,w=d.getDay(),we=w===5||w===6;
-    const nm=dutyFor(d),hl=HOL_MAP[holKey(d)],trs=trainingsOn(k),t=d.getTime()===TODAY.getTime();
+    const nm=dutyFor(d),hl=HOL_MAP[holKey(d)],trs=trainingsOn(k),t=d.getTime()===TODAY.getTime(),ab=absDay(d),abx=!!nm&&ab.some(x=>x.t.s===nm);
+    if(ab.length&&!out)hasAb=true;
     if(!out&&nm&&nm in cnt)cnt[nm]++;
-    let c='mday';if(out)c+=' out';if(we)c+=' we';if(hl)c+=isHolDay(hl)?' hol':' holm';if(t)c+=' today';
-    g+=`<button class="${c}" data-day="${k}" aria-label="${dayName(d)} ${fmtFull(d)}, משמרת ${nm||'ללא'}${hl?', '+esc(holDayName(hl)):''}"><span class="md-top"><span class="md-n">${d.getDate()}</span>${nm?`<span class="md-sh">${sh1(nm)}</span>`:''}</span>${hl?`<span class="md-hl${hl.first||hl.lst?'':' cont'}">${esc(holDayName(hl))}</span>`:''}${trs.length?`<span class="md-tr">${ico('i-target')}${esc(trShort(trs[0]))}${trs.length>1?' +'+(trs.length-1):''}</span>`:''}</button>`;
+    let c='mday';if(out)c+=' out';if(we)c+=' we';if(hl)c+=isHolDay(hl)?' hol':' holm';if(t)c+=' today';if(abx)c+=' abx';
+    g+=`<button class="${c}" data-day="${k}" aria-label="${dayName(d)} ${fmtFull(d)}, משמרת ${nm||'ללא'}${hl?', '+esc(holDayName(hl)):''}${ab.length?', '+esc(absLine(ab)):''}"><span class="md-top"><span class="md-n">${d.getDate()}</span>${nm?`<span class="md-sh">${sh1(nm)}</span>`:''}</span>${hl?`<span class="md-hl${hl.first||hl.lst?'':' cont'}">${esc(holDayName(hl))}</span>`:''}${trs.length?`<span class="md-tr">${ico('i-target')}${esc(trShort(trs[0]))}${trs.length>1?' +'+(trs.length-1):''}</span>`:''}${ab.map(x=>`<span class="md-ab${x.pre?' abp':''}">${ico('i-flag')}${absChip(x)}</span>`).join('')}</button>`;
   }
   const draft=calY>2026&&!approvedOf(calY)?`סידור ${calY} טרם אושר — מוצג לפי הנוסחה`:'';
   v.innerHTML=`<div class="ph"><div><h1>${MONTHS[calM]} ${calY}</h1>${draft?`<p class="warn">${draft}</p>`:''}</div>
     <div class="nav-grp"><button class="nb" data-mnav="-1" ${atMin?'disabled':''} aria-label="החודש הקודם">${ico('i-chevr')}</button><button class="btn btn-gh btn-sm" data-mnav="0">היום</button><button class="nb" data-mnav="1" ${atMax?'disabled':''} aria-label="החודש הבא">${ico('i-chevl')}</button></div></div>
     <div class="card mcard"><div class="mgrid">${g}</div>
     <div class="msum">${SHIFT_NAMES.map(n=>`<span class="tag">משמרת ${n} <b class="num">${cnt[n]}</b></span>`).join('')}</div>
-    <div class="legend"><span><i style="background:rgba(var(--wkd-rgb),.5)"></i>סוף שבוע</span><span><i style="background:var(--hol);border-color:var(--hol)"></i>חג ומועד</span><span><i style="background:var(--indigo)"></i>אימון</span><span><i style="background:var(--olive-dim);border-color:var(--olive)"></i>היום</span></div></div>`;
+    <div class="legend"><span><i style="background:rgba(var(--wkd-rgb),.5)"></i>סוף שבוע</span><span><i style="background:var(--hol);border-color:var(--hol)"></i>חג ומועד</span><span><i style="background:var(--indigo)"></i>אימון</span>${hasAb?'<span><i style="background:var(--steel)"></i>טיול</span>':''}<span><i style="background:var(--olive-dim);border-color:var(--olive)"></i>היום</span></div></div>`;
 }
 
 /* ============================================================
@@ -2853,22 +2896,23 @@ function tableHead(cols){
 function renderYear(){
   const v=$('#v-year');if(!v)return;
   const y=yearY,cols=colsFor(y),tot={'א׳':0,'ב׳':0,'ג׳':0},todayK=isoOf(TODAY),balM=balanceDaysOf(y,'view');
-  let body='';
+  let body='',hasAb=false;
   for(let m=0;m<12;m++){
     const days=new Date(y,m+1,0).getDate(),sd=new Date(y,m,1).getDay(),mt={'א׳':0,'ב׳':0,'ג׳':0};
     let r1='',r2='',r3='';const L3=[];
     for(let c=0;c<cols;c++){
       const wc=c%7>=5,d=c-sd+1;
       if(d<1||d>days){const e=' em'+(wc?' we':'');r1+=`<td class="yd${e}"></td>`;r2+=`<td class="ys${e}"></td>`;L3.push({c:'yh'+e,l:''});continue}
-      const dt=new Date(y,m,d),k=isoOf(dt),nm=dutyFor(dt),hl=HOL_MAP[holKey(dt)],trs=trainingsOn(k);
+      const dt=new Date(y,m,d),k=isoOf(dt),nm=dutyFor(dt),hl=HOL_MAP[holKey(dt)],trs=trainingsOn(k),ab=absDay(dt),abx=!!nm&&ab.some(x=>x.t.s===nm);if(ab.length)hasAb=true;
       if(nm&&nm in mt){mt[nm]++;tot[nm]++}
       const hd=isHolDay(hl);
       r1+=`<td class="yd${wc?' we':''}${hd?' hl':''}">${d}</td>`;
       const bl=balM.get(k);
-      let c2='ys';if(hd)c2+=' hl';else if(hl)c2+=' hlm';else if(wc)c2+=' we';if(trs.length)c2+=' tr';if(k===todayK)c2+=' td';if(bl)c2+=' bal';
-      r2+=`<td class="${c2}" data-day="${k}" title="${fmtDM(dt)} · משמרת ${nm||'—'}${hl?' · '+esc(holDayName(hl))+(hl.com?' ('+COM_NAME[hl.com]+')':''):''}${bl?' · יום איזון':''}${trs.length?' · '+esc(trs.map(trLabel).join(', ')):''}">${sh1(nm)}</td>`;
+      let c2='ys';if(hd)c2+=' hl';else if(hl)c2+=' hlm';else if(wc)c2+=' we';if(trs.length)c2+=' tr';if(ab.length)c2+=' ab';if(abx)c2+=' abx';if(k===todayK)c2+=' td';if(bl)c2+=' bal';
+      r2+=`<td class="${c2}" data-day="${k}" title="${fmtDM(dt)} · משמרת ${nm||'—'}${hl?' · '+esc(holDayName(hl))+(hl.com?' ('+COM_NAME[hl.com]+')':''):''}${bl?' · יום איזון':''}${trs.length?' · '+esc(trs.map(trLabel).join(', ')):''}${ab.length?' · '+esc(absLine(ab)):''}">${sh1(nm)}</td>`;
       let lbl='',lc='',full='';
       if(hl&&(hl.first||(d===1&&hd))){lbl=holGridLabel(hl,dt);const hn=holDayName(hl);full=(lbl!==hn?lbl:hn)+(hl.com?' ('+COM_NAME[hl.com]+')':'')}else if(trs.length){lbl=trShort(trs[0]);lc=' trl';full=trs.map(trLabel).join(' · ')}
+      else{const z=absDay(dt).filter(x=>!x.pre&&pd(x.t.from).getTime()===dt.getTime());if(z.length){lbl='טיול '+z.map(x=>x.t.s).join(' ');lc=' abl';full=z.map(x=>absText(x.t)).join(' · ')}}
       L3.push({c:'yh'+yhClass(lbl)+lc+(wc?' we':'')+(hd?' hl':''),l:lbl,f:full});
     }
     r3=yhRow(L3);
@@ -2890,7 +2934,7 @@ function renderYear(){
   v.innerHTML=`<div class="ph"><div><h1>שנת ${y}</h1></div><div class="nav-grp">${badge}<button class="btn btn-gh btn-sm" data-act="export-year">${ico('i-download')}ייצוא</button><button class="nb" data-ynav="-1" ${y<=MIN_YEAR?'disabled':''} aria-label="השנה הקודמת">${ico('i-chevr')}</button><button class="nb" data-ynav="1" ${y>=MAX_YEAR?'disabled':''} aria-label="השנה הבאה">${ico('i-chevl')}</button></div></div>
     <div class="hint">${ico('i-chevr')}<span>החלק לצדדים לכל ימי החודש</span>${ico('i-chevl')}</div>
     <div class="mx"><table class="ym"><thead>${tableHead(cols)}</thead><tbody>${body}</tbody></table></div>
-    <div class="legend"><span><i style="background:rgba(var(--wkd-rgb),.5)"></i>סוף שבוע</span><span><i style="background:var(--hol);border-color:var(--hol)"></i>חג ומועד</span>${balM.size?'<span><i class="lg-bal"></i>יום איזון</span>':''}<span><i style="border-color:var(--indigo)"></i>אימון</span><span><i style="border-color:var(--olive);border-width:2px"></i>היום</span></div>
+    <div class="legend"><span><i style="background:rgba(var(--wkd-rgb),.5)"></i>סוף שבוע</span><span><i style="background:var(--hol);border-color:var(--hol)"></i>חג ומועד</span>${balM.size?'<span><i class="lg-bal"></i>יום איזון</span>':''}<span><i style="border-color:var(--indigo)"></i>אימון</span>${hasAb?'<span><i class="lg-ab"></i>טיול (ויום לפני)</span>':''}<span><i style="border-color:var(--olive);border-width:2px"></i>היום</span></div>
     <div class="gt"><span>סה״כ ${y}:</span><span>א׳ <b>${tot['א׳']}</b></span><span>ב׳ <b>${tot['ב׳']}</b></span><span>ג׳ <b>${tot['ג׳']}</b></span><span class="${sp>1?'st-bad':'st-ok'}">פער <b>${sp}</b></span><span>סך הכל <b>${sum}</b> ימים</span></div>
     <div class="gt gt2"><span>סופי שבוע ${y}:</span><span>א׳ <b>${wc[0]}</b></span><span>ב׳ <b>${wc[1]}</b></span><span>ג׳ <b>${wc[2]}</b></span><span class="${wsp>1?'st-bad':'st-ok'}">פער <b>${wsp}</b></span><span class="${wn?'st-warn':'st-ok'}"${wn?` title="${esc(wi.consec.map(c=>wkConsecText(y,c)).join(' · '))}"`:''}>${wn?(wn===1?'סוף שבוע אחד ברצף':wn+' סופי שבוע ברצף'):'בלי סוף שבוע ברצף'}</span>${hn?`<span class="st-warn" title="${esc(wi.holWeek.map(c=>wkHolText(y,c)).join(' · '))}">${hn===1?'חג ושבת באותו שבוע':hn+' פעמים חג ושבת באותו שבוע'}</span>`:''}</div>`;
 }
@@ -3018,14 +3062,15 @@ function renderNext(keep){
     for(let c=0;c<cols;c++){
       const wc=c%7>=5,d=c-sd+1;
       if(d<1||d>days){const e=' em'+(wc?' we':'');r1+=`<td class="yd${e}"></td>`;r2+=`<td class="ys dc${e}"></td>`;L3.push({c:'yh'+e,l:''});continue}
-      const dt=new Date(TARGET_YEAR,m,d),k=isoOf(dt),hl=HOL_MAP[holKey(dt)],nm=DRAFT_MAP[k]||null,trs=trainingsOn(k),bl=balM.get(k);
+      const dt=new Date(TARGET_YEAR,m,d),k=isoOf(dt),hl=HOL_MAP[holKey(dt)],nm=DRAFT_MAP[k]||null,trs=trainingsOn(k),bl=balM.get(k),ab=absDay(dt),abx=!!nm&&ab.some(x=>x.t.s===nm);
       if(nm&&nm in mt){mt[nm]++;tot[nm]++}
       const hd=isHolDay(hl);
       r1+=`<td class="yd${wc?' we':''}${hd?' hl':''}">${d}</td>`;
-      let c2='ys dc';if(hd)c2+=' hl';else if(wc)c2+=' we';if(!nm)c2+=' gap';if(nm!==(base[k]||null))c2+=' chg';if(bl)c2+=' bal';
-      r2+=`<td class="${c2}" data-draftday="${k}" title="${fmtDM(dt)} · ${nm?'משמרת '+nm:'ללא משמרת'}${hl?' · '+esc(holDayName(hl))+(hl.com?' ('+COM_NAME[hl.com]+')':''):''}${bl?' · יום איזון: ממשמרת '+bl.from+' למשמרת '+bl.to:''}${pkM.has(k)?' · '+esc(pkM.get(k)):''}">${sh1(nm)}</td>`;
+      let c2='ys dc';if(hd)c2+=' hl';else if(wc)c2+=' we';if(!nm)c2+=' gap';if(nm!==(base[k]||null))c2+=' chg';if(bl)c2+=' bal';if(ab.length)c2+=' ab';if(abx)c2+=' abx';
+      r2+=`<td class="${c2}" data-draftday="${k}" title="${fmtDM(dt)} · ${nm?'משמרת '+nm:'ללא משמרת'}${hl?' · '+esc(holDayName(hl))+(hl.com?' ('+COM_NAME[hl.com]+')':''):''}${bl?' · יום איזון: ממשמרת '+bl.from+' למשמרת '+bl.to:''}${pkM.has(k)?' · '+esc(pkM.get(k)):''}${ab.length?' · '+esc(absLine(ab)):''}">${sh1(nm)}</td>`;
       let lbl='',lc='',full='';
       if(hl&&(hl.first||(d===1&&hd))){lbl=holGridLabel(hl,dt);const hn=holDayName(hl);full=(lbl!==hn?lbl:hn)+(hl.com?' ('+COM_NAME[hl.com]+')':'')}else if(trs.length){lbl=trShort(trs[0]);lc=' trl';full=trs.map(trLabel).join(' · ')}
+      else{const z=absDay(dt).filter(x=>!x.pre&&pd(x.t.from).getTime()===dt.getTime());if(z.length){lbl='טיול '+z.map(x=>x.t.s).join(' ');lc=' abl';full=z.map(x=>absText(x.t)).join(' · ')}}
       L3.push({c:'yh'+yhClass(lbl)+lc+(wc?' we':'')+(hd?' hl':''),l:lbl,f:full});
     }
     r3=yhRow(L3);
@@ -3318,6 +3363,8 @@ function renderDay(){
     const also=allEvents().filter(ev=>ev.name!==hl.name&&ev.name!==hl.sub&&ev.start<=d&&ev.end>=d).map(ev=>ev.name);
     h+=`<div class="note ${isHolDay(hl)?'hol':'gold'}">${ico('i-flag')}<div><b>${esc(holDayName(hl))}${hl.com?' · '+COM_NAME[hl.com]:''}</b><span>${hl.sub?'בלוק '+esc(hl.name)+' · ':''}${when}${tail}</span>${also.length?`<span>באותו יום: ${esc(also.join(' · '))}</span>`:''}</div></div>`;
   }
+  const ab=absDay(d);
+  if(ab.length)h+=ab.map(x=>{const S=x.t.s,bad=nm===S;return `<div class="note ${bad?'red':'steel'}">${ico(bad?'i-alert':'i-flag')}<div><b>${x.pre?'יום לפני '+esc(x.t.name)+' — משמרת '+S+' לא עובדת':esc(x.t.name)+' · משמרת '+S}</b><span>${esc(absText(x.t))}${bad?' · המשמרת משובצת ביום הזה למרות הטיול':''}</span></div></div>`}).join('');
   h+='<div class="sec">אימונים וכשירויות</div>';
   h+=trs.length?trs.map(t=>`<div class="trl">${ico('i-target')}<b>${esc(trLabel(t))}</b>${t.del?`<button class="xb" data-trdel="${esc(t.k)}" aria-label="מחיקת ${esc(t.name)}">${ico('i-trash')}</button>`:''}</div>`).join(''):'<div class="empty">אין אימונים ביום זה</div>';
   h+=`<div class="addrow"><input class="inp" id="dayTrName" type="text" maxlength="40" placeholder="הוספת אימון ליום זה" enterkeyhint="done" autocomplete="off"><button class="btn btn-ok" data-act="day-tr-add">${ico('i-plus')}הוספה</button></div>`;
@@ -4730,7 +4777,7 @@ function doRestore(file){
     try{
       const d=JSON.parse(r.result);
       if(!d||d.app!=='sidur-avoda')throw new Error('bad');
-      SCHEDULES=[freshBase()];applyState(d);sortTr();pendingGen=null;_migNote=_migSave=_migAtz=_migCont=false;persistNow();
+      SCHEDULES=[freshBase()];applyState(d);sortTr();pendingGen=null;_migNote=_migSave=_migAtz=_migCont=_migAp=false;persistNow();
       closeModal('setOv');refresh();toast(SYNC.code?'הגיבוי שוחזר ונשלח למכשירים המסונכרנים':'הגיבוי שוחזר');
     }catch(e){toast('הקובץ אינו גיבוי תקין של אפליקציה זו')}
   };
@@ -5042,7 +5089,7 @@ function syncApply(node,keep){
     if(keep&&_savedAt){flushSave();syncKeepPrev(JSON.stringify(snapshot(_savedAt)),_savedAt,'here')}
     clearTimeout(_saveT);_saveT=null;_sGen++;
     SCHEDULES=[freshBase()];applyState(d);sortTr();pendingGen=null;
-    const mig=_migNote||_migSave;_migNote=_migSave=_migAtz=_migCont=false;
+    const mig=_migNote||_migSave;_migNote=_migSave=_migAtz=_migCont=_migAp=false;
     SYNC.at=node.at;
     if(mig)persistNow(); // נתונים מגרסה קודמת הומרו לכללים הנוכחיים — נשלחים בחזרה
     else{persistNow(node.at);SYNC.dirty=0}
@@ -5113,7 +5160,7 @@ function syncPrevRestore(btn){
   if(!armTap('sync-prev',btn,ico('i-alert')+(SYNC.code?'לחץ שוב — תחזור ותישלח לכל המכשירים':'לחץ שוב לשחזור')))return;
   flushSave();
   const cat=_savedAt||Date.now(),cur=JSON.stringify(snapshot(cat));
-  _sGen++;SCHEDULES=[freshBase()];applyState(d);sortTr();pendingGen=null;_migNote=_migSave=_migAtz=_migCont=false;
+  _sGen++;SCHEDULES=[freshBase()];applyState(d);sortTr();pendingGen=null;_migNote=_migSave=_migAtz=_migCont=_migAp=false;
   persistNow();                  // גרסה חדשה — נשלחת לכל המכשירים
   syncKeepPrev(cur,cat,'here');  // החלפה הדדית — אפשר לחזור שוב
   syncRender();refresh();toast('הגרסה הקודמת שוחזרה');
@@ -5293,7 +5340,9 @@ function shYearStr(y){const ms=[];for(let m=0;m<12;m++){let x='';const n=new Dat
 function shPayload(){
   const y={},ap=[],last=Math.max(2026,...Object.keys(APPROVED).map(Number).filter(k=>approvedOf(k)));
   for(let k=HIST_MIN;k<=last;k++){if(k>2026&&!approvedOf(k))continue;y[k]=shYearStr(k);if(k>2026)ap.push(k)}
-  return{v:1,y,ap,he:HIST_EDITS,te:TOT_EDITS};
+  // טיולים בשנים שפורסמו — המפקדים רואים אותם בלוח
+  const ab=ABSENCES.filter(t=>y[pd(t.to).getFullYear()]||y[absFirst(t).getFullYear()]).map(t=>({id:t.id,s:t.s,from:t.from,to:t.to,name:t.name,pre:t.pre}));
+  return Object.assign({v:1,y,ap,he:HIST_EDITS,te:TOT_EDITS},ab.length?{ab}:{});
 }
 function shHash(o){const t=JSON.stringify(o);let h=2166136261;for(let i=0;i<t.length;i++){h^=t.charCodeAt(i);h=Math.imul(h,16777619)>>>0}return h.toString(36)+'.'+t.length}
 async function shPublishTo(jc,force){
@@ -5699,8 +5748,8 @@ function init(){
   loadState();
   chatLoad();
   if(_migNote){_migNote=false;_migSave=false;persistNow();setTimeout(()=>toast('נתוני 2024–2026 עודכנו לפי הסידורים המאומתים — כדאי להריץ שוב את מנוע ההוגנות',7000),700)}
-  else if(_migSave){_migSave=false;persistNow();const t=[_migAtz?migRulesText(_migAtz):'',_migCont?contMigText(_migCont):''].filter(Boolean).join(' ').replace(/ הטיוטה עודכנה\.(?=.*הטיוטה (?:עודכנה|נבנתה))/,'');if(t)setTimeout(()=>toast(t,t.length>140?11000:6500),700)}
-  _migAtz=_migCont=false;
+  else if(_migSave){_migSave=false;persistNow();const t=[_migAtz?migRulesText(_migAtz):'',_migCont?contMigText(_migCont):'',_migAp?apFixText(_migAp):''].filter(Boolean).join(' ').replace(/ הטיוטה עודכנה\.(?=.*הטיוטה (?:עודכנה|נבנתה))/,'');if(t)setTimeout(()=>toast(t,t.length>140?11000:6500),700)}
+  _migAtz=_migCont=_migAp=false;
   sortTr();
   shLoad();
   
