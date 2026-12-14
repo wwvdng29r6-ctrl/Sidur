@@ -513,6 +513,10 @@ svg.ic{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .dpk.set{color:var(--text)}
 .dpk input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px;border:0;margin:0}
 .addrow{display:flex;gap:8px;margin-top:10px}
+.abs-add{display:grid;grid-template-columns:1fr 1fr;gap:0 10px;margin-top:6px}
+.abs-add .abs-pre{grid-column:1/-1;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;margin:12px 0 2px}
+.abs-add .abs-pre input{width:18px;height:18px;accent-color:var(--olive)}
+.abs-add .btn{grid-column:1/-1;margin-top:10px}
 .addrow .inp{flex:1}
 .presets{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .pre{min-height:30px;padding:0 11px;border-radius:15px;background:var(--s3);border:1px solid var(--border2);font-size:11.5px;font-weight:700;color:var(--muted);transition:border-color .15s,color .15s,background .15s,transform .16s var(--ease-out)}
@@ -1623,6 +1627,29 @@ function applyPicksV3(y,a,holDay){
 // לחג או לסוף שבוע) נשבר: היום עובר למשמרת אחרת שעושה משמרת נוספת, ובתמורה היא מקבלת יום חופש לפני או אחרי —
 // ישירות, או דרך המשמרת השלישית. סה״כ הימים של כל משמרת לא משתנה, ובלוקי החג לא זזים.
 const NOBLK=-99999;
+// ---- טיולים ואילוצים (מגרסה 11): ימים שמשמרת לא עובדת — הימים עצמם, ובטיול גם היום שלפני (pre). כלל קשיח. ----
+// ABSENCES: [{id,s:'ב׳',from:'2027-9-5',to:'2027-9-7',name:'טיול יחידה',pre:1}] — נשמרים ומסונכרנים כמו שאר הנתונים
+const ABS_SEED=[{id:1,s:'ב׳',from:'2027-9-5',to:'2027-9-7',name:'טיול יחידה',pre:1},{id:2,s:'א׳',from:'2027-9-26',to:'2027-9-28',name:'טיול יחידה',pre:1}];
+const absSeed=()=>ABS_SEED.map(t=>Object.assign({},t));
+let ABSENCES=absSeed(),absSeq=3,_noBan=false;
+const absFirst=t=>addDays(pd(t.from),t.pre?-1:0);
+function sortAbs(){ABSENCES.sort((a,b)=>(pd(a.from)-pd(b.from))||(a.id-b.id))}
+// מפת הימים החסומים בשנה y: ביט לכל משמרת (null — אין)
+function banMask(y){
+  const N=daysIn(y),m=new Uint8Array(N),j1=new Date(y,0,1);let any=false;
+  for(const t of ABSENCES){const S=SHIFT_NAMES.indexOf(t.s);if(S<0)continue;for(let d=absFirst(t),e=pd(t.to);d<=e;d=addDays(d,1))if(d.getFullYear()===y){m[dayDiff(j1,d)]|=1<<S;any=true}}
+  return any?m:null;
+}
+const ISO_RE=/^\d{4}-\d{1,2}-\d{1,2}$/;
+const absOk=t=>!!t&&SHIFT_NAMES.includes(t.s)&&typeof t.from==='string'&&typeof t.to==='string'&&ISO_RE.test(t.from)&&ISO_RE.test(t.to)&&pd(t.to)>=pd(t.from)&&dayDiff(pd(t.from),pd(t.to))<=31;
+const absNorm=t=>({id:+t.id||0,s:t.s,from:isoOf(pd(t.from)),to:isoOf(pd(t.to)),name:String(t.name||'טיול יחידה').trim().slice(0,40)||'טיול יחידה',pre:t.pre?1:0});
+const banned=(rc,d,R)=>!!rc.ban&&R>=0&&d>=0&&d<rc.N&&((rc.ban[d]>>R)&1)===1;
+// האילוץ שבגללו משמרת S (אינדקס) לא עובדת ביום d (תאריך)
+const absOn=(d,S)=>ABSENCES.find(t=>t.s===SHIFT_NAMES[S]&&d>=absFirst(t)&&d<=pd(t.to))||null;
+function banOver(a,rc){const out=[];if(!rc.ban)return out;for(let i=0;i<rc.N;i++)if(a[i]>=0&&banned(rc,i,a[i]))out.push({i,S:a[i]});return out}
+// "משמרת ב׳ — טיול יחידה 5–7.9 (לא עובדת 4–7.9)"
+function absText(t){const s=pd(t.from),e=pd(t.to),f=absFirst(t);return 'משמרת '+t.s+' — '+t.name+' '+fmtDM(s)+(e>s?'–'+fmtDM(e):'')+(t.pre?' (לא עובדת '+fmtDM(f)+'–'+fmtDM(e)+')':'')}
+const banOverText=(y,l)=>l.map(o=>{const d=dayAt(y,o.i),t=absOn(d,o.S);return fmtDM(d)+' משמרת '+SHIFT_NAMES[o.S]+(t?' ('+t.name+')':'')}).join(' · ');
 function runCtx(y){
   const N=daysIn(y),j1=new Date(y,0,1),blk=new Int32Array(N).fill(NOBLK),wd=new Uint8Array(N);
   for(let i=0;i<N;i++){const d=dayAt(y,i);wd[i]=d.getDay();const h=HOL_MAP[holKey(d)];if(h&&!h.minor)blk[i]=dayDiff(j1,pd(h.startIso))}
@@ -1632,7 +1659,7 @@ function runCtx(y){
   // חודש של כל יום, ותחילת כל חודש (ms[12] = סוף השנה) — לכלל של עד 12 משמרות בחודש
   const mo=new Uint8Array(N),ms=new Int32Array(13);for(let i=0;i<N;i++)mo[i]=dayAt(y,i).getMonth();
   for(let m=0;m<12;m++)ms[m]=dayDiff(j1,new Date(y,m,1));ms[12]=N;
-  return{N,blk,wd,prev:pv?SHIFT_NAMES.indexOf(pv):-1,prevWd:d0.getDay(),wd0,pre,noWk:_rev5,mo,ms,noMo:_rulesRev<9};
+  return{N,blk,wd,prev:pv?SHIFT_NAMES.indexOf(pv):-1,prevWd:d0.getDay(),wd0,pre,noWk:_rev5,mo,ms,noMo:_rulesRev<9,ban:_noBan?null:banMask(y)};
 }
 // ---- עומס שבועי: משמרת עובדת לכל היותר 4 ימים בשבוע (ראשון עד שבת) ----
 const WEEK_MAX=4;
@@ -1647,8 +1674,8 @@ function monthOver(a,rc){
   for(let m=0;m<12;m++)for(let S=0;S<3;S++){const n=monthLoad(a,rc,m,S);if(n>MONTH_MAX)out.push({m,S,n})}
   return out;
 }
-// משמרת R יכולה לקבל את יום d בלי לעבור 4 ימים באותו שבוע ובלי לעבור 12 משמרות באותו חודש
-const weekRoom=(a,rc,d,R)=>(rc.noWk||weekLoad(a,rc,weekOf(rc,d),R)<WEEK_MAX)&&monthRoom(a,rc,d,R);
+// משמרת R יכולה לקבל את יום d בלי לעבור 4 ימים באותו שבוע ובלי לעבור 12 משמרות באותו חודש — ולא ביום שהיא בטיול
+const weekRoom=(a,rc,d,R)=>!banned(rc,d,R)&&(rc.noWk||weekLoad(a,rc,weekOf(rc,d),R)<WEEK_MAX)&&monthRoom(a,rc,d,R);
 function weekOver(a,rc){
   const out=[];if(rc.noWk)return out;
   const K=weekOf(rc,rc.N-1);
@@ -1657,6 +1684,7 @@ function weekOver(a,rc){
 }
 // רשימת שינויים [יום, ממשמרת, למשמרת] לא מעמיסה על אף משמרת יותר מ־4 ימים בשבועות שהיא נוגעת בהם
 function weekChOk(a,rc,ch){
+  if(rc.ban)for(const c of ch)if(banned(rc,c[0],c[2]))return false; // טיול/אילוץ — אף פעם לא
   const noMo=rc.noMo||!rc.mo;
   if(rc.noWk&&noMo)return true;
   for(const c of ch)a[c[0]]=c[2];
@@ -1876,6 +1904,60 @@ function applyPicks(y,a,rc,fz){
   }
   return out;
 }
+// טיול/אילוץ (מגרסה 11): בכל תקופה שבה משמרת חסומה (ימי הטיול והיום שלפני) הימים מתחלקים מחדש בין המשמרות שמותר להן —
+// יחידה אחרי יחידה (יום, שישי-שבת, בלוק חג), בתכנון דינמי: בלי רצף בתוך התקופה ובגבולות שלה, ועם כמה שפחות שינויים בימים
+// שלא היו של המשמרת שבטיול (סוף שבוע 20, בלוק חג 40, יום חול 4, יום נעול 1000). מי שקיבלה ימים מחזירה אותם בימים סמוכים
+// למי שחסרים לה — ישירות או דרך המשמרת השלישית; מה שלא חוזר כך — ימי האיזון מחזירים את הסה״כ ליעד.
+// הימים שעברו לא ננעלים: השלבים הבאים יכולים להעביר אותם בין המשמרות האחרות — אבל אף שלב לא מחזיר אותם למשמרת
+// שבטיול (weekRoom / weekChOk חוסמים).
+function applyBans(y,a,rc,fz){
+  const out={moved:0,list:[]};if(!rc.ban)return out;
+  const N=rc.N,lf=Uint8Array.from(fz),RUN=100;
+  const unitOf=i=>{
+    if(rc.blk[i]!==NOBLK){const u=[];for(let j=Math.max(0,rc.blk[i]);j<Math.min(N,rc.blk[i]+8);j++)if(rc.blk[j]===rc.blk[i])u.push(j);return u}
+    if(rc.wd[i]===5&&i+1<N&&rc.blk[i+1]===NOBLK&&a[i+1]===a[i])return[i,i+1];
+    if(rc.wd[i]===6&&i>0&&rc.blk[i-1]===NOBLK&&a[i-1]===a[i])return[i-1,i];
+    return[i];
+  };
+  for(let i=0;i<N;i++){
+    if(a[i]<0||!banned(rc,i,a[i]))continue;
+    const S=a[i];
+    let s=i,e=i;while(e+1<N&&banned(rc,e+1,S))e++;
+    s=Math.min(s,unitOf(s)[0]);{const u=unitOf(e);e=Math.max(e,u[u.length-1])}
+    const U=[];for(let j=s;j<=e;){const u=unitOf(j).filter(x=>x>=j&&x<=e);U.push(u);j=u[u.length-1]+1}
+    const K=U.length,INF=1e9,dp=[],bk=[];
+    const uc=(u,c)=>{
+      if(u.some(j=>banned(rc,j,c)))return INF;
+      let k=0;for(const j of u)if(a[j]!==c)k+=a[j]===S&&banned(rc,j,S)?1:fz[j]?1000:rc.blk[j]!==NOBLK?40:(rc.wd[j]===5||rc.wd[j]===6)?20:4;
+      if(!rc.noWk){const add=u.filter(j=>a[j]!==c).length;if(add&&weekLoad(a,rc,weekOf(rc,u[0]),c)+add>WEEK_MAX)k+=50}
+      return k;
+    };
+    const L=s>0?a[s-1]:rc.prev,R=e+1<N?a[e+1]:-1,lOk=s>0&&runOk(rc,s-1),rOk=e+1<N&&runOk(rc,e);
+    for(let k=0;k<K;k++){
+      dp.push([INF,INF,INF]);bk.push([-1,-1,-1]);
+      for(let c=0;c<3;c++){
+        let base=uc(U[k],c);if(base>=INF)continue;
+        if(k===0){if(c===L&&!lOk)base+=RUN;dp[k][c]=base;}
+        else for(let p=0;p<3;p++){const v=dp[k-1][p]+base+(p===c?RUN:0);if(v<dp[k][c]){dp[k][c]=v;bk[k][c]=p}}
+        if(k===K-1&&c===R&&!rOk&&dp[k][c]<INF)dp[k][c]+=RUN;
+      }
+    }
+    let c=-1,bv=INF;for(let q=0;q<3;q++)if(dp[K-1][q]<bv){bv=dp[K-1][q];c=q}
+    if(c<0){i=e;continue}
+    const col=new Array(K);for(let k=K-1;k>=0;k--){col[k]=c;c=bk[k][c]}
+    const ch=[],gain=[0,0,0];
+    U.forEach((u,k)=>{for(const j of u)if(a[j]!==col[k]){ch.push([j,a[j],col[k]]);if(a[j]>=0)gain[a[j]]--;gain[col[k]]++;a[j]=col[k];lf[j]=1}});
+    const give=[],mid=(s+e)>>1;
+    for(let g=0;g<12;g++){
+      const G=[0,1,2].find(x=>gain[x]>0),Lo=[0,1,2].find(x=>gain[x]<0);if(G===undefined||Lo===undefined)break;
+      const tr=transfer(a,rc,lf,G,Lo,mid,28);if(!tr)break;
+      applyCh(a,lf,tr.ch);give.push(...tr.ch);gain[G]--;gain[Lo]++;
+    }
+    out.moved+=ch.filter(z=>z[1]===S).length;out.list.push({S,s,e,ch,give});
+    i=e;
+  }
+  return out;
+}
 // ---- סופי שבוע (שישי-שבת) ----
 // סוף שבוע = שישי ושבת יחד, ושייך לשנה של יום השישי. חג שנופל בשישי-שבת נספר כסוף שבוע של המשמרת שעושה אותו.
 // מטרה: מספר סופי שבוע שווה לכל משמרת (הפרש של אחד לכל היותר — את העודף מקבלת המשמרת שעשתה הכי מעט סופי שבוע
@@ -1947,12 +2029,14 @@ function wkInfo(wc,ownerAt){
 // חג ושבת באותו שבוע: סוף שבוע אצל משמרת שעושה חג של יומיים ומעלה באותו שבוע (ראשון–חמישי) עולה 400 — כמו שבת נוספת.
 // אחרי שישי-שבת (מגרסה 8): משמרת סוף השבוע עובדת יום אחד בשבוע שאחריו. סוף שבוע שעובר למשמרת אחרת יכול לקחת איתו
 // החלפה: יום חול של המשמרת החדשה בשבוע שאחרי עובר למשמרת שמסרה את סוף השבוע (עולה 3). כל יום נוסף בשבוע שאחרי עולה 12.
-const WK_MOVE=4,WK_DAY=3,WK_CONSEC=60,WK_CONSEC_HOL=150,WK_SPREAD=100,WK_HIST=6,WK_RUN=10,WK_RUN_HARD=400,WK_HOL_WEEK=400,WK_AFTER=12,WK_B=5;
+// טיול/אילוץ (מגרסה 11): סוף שבוע שנשאר אצל משמרת שלא יכולה לעבוד בו עולה WK_BAN — כך הוא תמיד עובר.
+const WK_MOVE=4,WK_DAY=3,WK_CONSEC=60,WK_CONSEC_HOL=150,WK_SPREAD=100,WK_HIST=6,WK_RUN=10,WK_RUN_HARD=400,WK_HOL_WEEK=400,WK_AFTER=12,WK_B=5,WK_BAN=1e6;
 function fixWeekends(a,rc,fz,wc){
   const L=wc.L,W=L.length,N=rc.N,base=[0,0,0],opts=[];
   const own=d=>d<0?rc.prev:d<N?a[d]:-1,wdOk=d=>d>=1&&d<=N-2&&rc.blk[d]===NOBLK&&!fz[d];
   for(let j=0;j<W;j++){
     const{f,fixed}=L[j],S=a[f];let c0=0;
+    if(S>=0&&(banned(rc,f,S)||banned(rc,f+1,S)))c0+=WK_BAN;
     if(S>=0&&!fixed)for(const d of [f-1,f+2])if(own(d)===S)c0+=wdOk(d)?WK_RUN:WK_RUN_HARD;
     // שבוע עמוס שאי אפשר להקל בו בימי חול (למשל בלוק חג באמצע השבוע + סוף השבוע) — סוף השבוע צריך לעבור
     if(S>=0&&!fixed&&!rc.noWk){
@@ -2135,14 +2219,14 @@ function fixAfterWeekends(a,rc,L,lock,loose){
 function planOf(y){
   const c=_plans[y];
   if(c&&c.dv===_dv)return c;
-  const{a}=formulaArr(y),rc=runCtx(y),fz=new Uint8Array(a.length),pk=applyPicks(y,a,rc,fz),wc=wkCtx(y),wk=fixWeekends(a,rc,fz,wc),cnt=[0,0,0];
+  const{a}=formulaArr(y),rc=runCtx(y),fz=new Uint8Array(a.length),pk=applyPicks(y,a,rc,fz),bn=applyBans(y,a,rc,fz),wc=wkCtx(y),wk=fixWeekends(a,rc,fz,wc),cnt=[0,0,0];
   for(let i=0;i<a.length;i++)if(a[i]>=0)cnt[a[i]]++;
   const past=pastTotals(y),f=balanceTarget(cnt,SHIFT_NAMES.map(n=>past.sum[n]));
   const aw0=fixAfterWeekends(a,rc,wc.L,fz,true); // אחרי שישי-שבת — לפני ימי האיזון, שמחזירים את הסה״כ ליעד
   const{bal:balI,rf,wf,mf}=balanceAndRuns(a,rc,fz,balanceSlots(y),f),bal=balToIso(y,balI);
   const lock=new Uint8Array(a.length);balI.forEach(b=>lock[b.i]=1);
   const aw=fixAfterWeekends(a,rc,wc.L,lock);aw.fixes.push(...aw0.fixes);
-  return(_plans[y]={dv:_dv,map:arrToMap(y,a),bal,past,f,picks:pk.list,runFix:rf.fixes,runLeft:rf.left,weekFix:wf.fixes,weekLeft:wf.left,monthFix:mf.fixes.length,monthOver:monthOver(a,rc),wk:{moves:wk.moves,cnt:wk.cnt,consec:wk.consec,holWeek:wk.holWeek,after:awOver(a,rc,wc.L),afterFix:aw.fixes.length,hist:wc.hist,years:wc.years}});
+  return(_plans[y]={dv:_dv,map:arrToMap(y,a),bal,past,f,picks:pk.list,runFix:rf.fixes,runLeft:rf.left,weekFix:wf.fixes,weekLeft:wf.left,monthFix:mf.fixes.length,monthOver:monthOver(a,rc),bans:bn.list,banOver:banOver(a,rc),wk:{moves:wk.moves,cnt:wk.cnt,consec:wk.consec,holWeek:wk.holWeek,after:awOver(a,rc,wc.L),afterFix:aw.fixes.length,hist:wc.hist,years:wc.years}});
 }
 // טיוטה מהנוסחה — בלוק חג משובץ כולו למשמרת שפותחת אותו, ואחר כך ימי איזון
 function genDraft(){return Object.assign({},planOf(TARGET_YEAR).map)}
@@ -2154,7 +2238,7 @@ function draftStats(){
   forTarget((d,k)=>{total++;const v=map[k]||null;if(!v)gaps++;else if(v in cnt)cnt[v]++;if(v!==(base[k]||null))edits++});
   const y=TARGET_YEAR,arr=new Int8Array(daysIn(y)),rc=runCtx(y);for(let i=0;i<arr.length;i++){const v=map[isoOf(dayAt(y,i))];arr[i]=v?SHIFT_NAMES.indexOf(v):-1}
   return{cnt,gaps,edits,total,base,map,spread:spreadOf(cnt),bal:planOf(TARGET_YEAR).bal.filter(b=>map[b.iso]===b.to),runs:badPairs(arr,rc).length,
-    wkOver:weekOver(arr,rc).map(o=>({S:SHIFT_NAMES[o.S],n:o.n,range:weekRange(y,rc,o.k)})),moOver:monthOver(arr,rc),wk:wkOfMap(y,map)};
+    wkOver:weekOver(arr,rc).map(o=>({S:SHIFT_NAMES[o.S],n:o.n,range:weekRange(y,rc,o.k)})),moOver:monthOver(arr,rc),banOver:banOver(arr,rc),wk:wkOfMap(y,map)};
 }
 // ימי האיזון שבתוקף בשנה מסוימת (Map: תאריך → {from,to})
 let APPROVED_BAL={};
@@ -2207,9 +2291,9 @@ function evalPlan(segs,nSwaps,ctx,lbOnly){
   const{N,bsT,dd,wd,pat,hIdx,hh,slots}=ctx;
   const duty=i=>{let s=sg[0];for(const x of sg)if(bsT[i]>=x.t)s=x;for(let n=0;n<3;n++){let fr=(dd[i]-s.o[n])%21;if(fr<0)fr+=21;if(pat[(fr/7)|0][wd[i]])return n}return -1};
   const a=new Int8Array(N);for(let i=0;i<N;i++)a[i]=duty(i);
-  const at=i=>i>=0&&i<N?a[i]:-1,nat=hIdx.map(at),fz=new Uint8Array(N),pk=applyPicks(TARGET_YEAR,a,ctx.rc,fz);
-  // בחירה ידנית שלא יוצאת בסבב עולה 15 ליום — המנוע מעדיף תוכנית שבה היא יוצאת בסבב בלי החלפה
-  let pen=nSwaps*8+pk.moved*15;const counts={'א׳':0,'ב׳':0,'ג׳':0},rows=[];
+  const at=i=>i>=0&&i<N?a[i]:-1,nat=hIdx.map(at),fz=new Uint8Array(N),pk=applyPicks(TARGET_YEAR,a,ctx.rc,fz),bn=applyBans(TARGET_YEAR,a,ctx.rc,fz);
+  // בחירה ידנית שלא יוצאת בסבב עולה 15 ליום — המנוע מעדיף תוכנית שבה היא יוצאת בסבב בלי החלפה. יום טיול שצריך להעביר — 4
+  let pen=nSwaps*8+pk.moved*15+bn.moved*4;const counts={'א׳':0,'ב׳':0,'ג׳':0},rows=[];
   HOLIDAYS.forEach((h,i)=>{
     const{p1,p2,p3}=hh[i],ix=at(hIdx[i]),nu=ix>=0?SHIFT_NAMES[ix]:null,w=h.dur/24;
     if(nu in counts)counts[nu]+=w;
@@ -2229,10 +2313,10 @@ function evalPlan(segs,nSwaps,ctx,lbOnly){
   const aw=fixAfterWeekends(a,ctx.rc,ctx.wk.L,awLock),awLeft=awOver(a,ctx.rc,ctx.wk.L);aw.fixes.push(...aw0.fixes);pen+=aw.fixes.length*2+awLeft.length*AW_PEN;
   const c=[0,0,0];for(let i=0;i<N;i++)if(a[i]>=0)c[a[i]]++;
   const sp=Math.max(c[0],c[1],c[2])-Math.min(c[0],c[1],c[2]),reached=c[0]===f[0]&&c[1]===f[1]&&c[2]===f[2];
-  const mo=monthOver(a,ctx.rc);
-  pen+=bal.length*12+(reached&&sp<=1?0:100000)+mo.length*100000; // 13 משמרות בחודש — פסול, כמו סה״כ לא מאוזן
+  const mo=monthOver(a,ctx.rc),bo=banOver(a,ctx.rc);
+  pen+=bal.length*12+(reached&&sp<=1?0:100000)+mo.length*100000+bo.length*100000; // 13 משמרות בחודש או עבודה בטיול — פסול, כמו סה״כ לא מאוזן
   const cum={};SHIFT_NAMES.forEach((n,k)=>cum[n]=ctx.past[k]+c[k]);
-  return{pen,counts,rows,a,balI:bal,picks:pk.list,runFix:rf.fixes,runLeft:rf.left,weekFix:wf.fixes,weekLeft:wf.left,monthOver:mo,wk:{moves:wk.moves,cnt:wk.cnt,consec:wk.consec,holWeek:wk.holWeek,after:awLeft,afterFix:aw.fixes.length,hist:ctx.wk.hist,years:ctx.wk.years},tot:{'א׳':c[0],'ב׳':c[1],'ג׳':c[2]},sp,reached,cum,cumSp:spreadOf(cum)};
+  return{pen,counts,rows,a,balI:bal,picks:pk.list,runFix:rf.fixes,runLeft:rf.left,weekFix:wf.fixes,weekLeft:wf.left,monthOver:mo,bans:bn.list,banOver:bo,wk:{moves:wk.moves,cnt:wk.cnt,consec:wk.consec,holWeek:wk.holWeek,after:awLeft,afterFix:aw.fixes.length,hist:ctx.wk.hist,years:ctx.wk.years},tot:{'א׳':c[0],'ב׳':c[1],'ג׳':c[2]},sp,reached,cum,cumSp:spreadOf(cum)};
 }
 function engineCtx(bp){
   const y=TARGET_YEAR,N=daysIn(y),anchor=contAnchor(),j1=new Date(y,0,1);
@@ -2294,6 +2378,7 @@ function validatePlan(plan){
   if(plan.weekLeft)issues.push(plan.weekLeft===1?'שבוע אחד שבו משמרת עובדת יותר מ־4 ימים':plan.weekLeft+' שבועות שבהם משמרת עובדת יותר מ־4 ימים');
   if(plan.wk){const c=plan.wk.cnt,s=Math.max(...c)-Math.min(...c);if(s>1)issues.push('סופי שבוע לא מאוזנים — פער של '+s)}
   if(plan.monthOver&&plan.monthOver.length)issues.push(monthOverText(plan.monthOver));
+  if(plan.banOver&&plan.banOver.length)issues.push('עבודה בימי טיול: '+banOverText(TARGET_YEAR,plan.banOver));
   if(plan.wk&&plan.wk.holWeek&&plan.wk.holWeek.length){const n=plan.wk.holWeek.length;issues.push(n===1?'משמרת עם חג ושבת באותו שבוע':n+' פעמים משמרת עם חג ושבת באותו שבוע')}
   plan.rows.forEach(x=>{if(x.nu===x.p1)issues.push(x.h.name+': משמרת '+x.nu+' שנתיים ברצף')});
   return{ok:!issues.length,checked,gaps,issues};
@@ -2322,8 +2407,11 @@ function migRulesText(mk){
   if(mk<7)R.push('חג של יומיים ומעלה נחשב כמו שבת');
   if(mk<8)R.push('אחרי שישי-שבת המשמרת שסגרה שבת עובדת יום אחד בשבוע שאחרי');
   if(mk<9)R.push('עד 12 משמרות בחודש לכל משמרת');
+  if(mk<11&&ABSENCES.length)R.push('טיולים — לא עובדים בימי הטיול וביום שלפני ('+ABSENCES.map(t=>t.s+' '+fmtDM(pd(t.from))+'–'+fmtDM(pd(t.to))).join(', ')+')');
   if(!R.length)return '';
-  return (R.length>1?'כללים חדשים: ':'כלל חדש: ')+R.join(' · ')+'. הטיוטה עודכנה.';
+  // סידור שכבר אושר לא משתנה במעבר — אם הוא משבץ משמרת בזמן טיול, צריך לאשר את הטיוטה מחדש
+  const ap=mk<11&&approvedOf(TARGET_YEAR),rc=ap&&runCtx(TARGET_YEAR),apBad=ap&&banOver(Int8Array.from({length:rc.N},(_,i)=>SHIFT_NAMES.indexOf(ap[isoOf(dayAt(TARGET_YEAR,i))]||'')),rc).length;
+  return (R.length>1?'כללים חדשים: ':'כלל חדש: ')+R.join(' · ')+'. הטיוטה עודכנה.'+(apBad?' הסידור שכבר אושר לא שונה ומשבץ משמרת בזמן טיול — צריך לאשר את הטיוטה מחדש.':'');
 }
 // "משמרת ב׳: 13 משמרות במאי" — חודשים מעל 12 משמרות
 const monthOverText=l=>l.map(o=>'משמרת '+(typeof o.S==='number'?SHIFT_NAMES[o.S]:o.S)+': '+o.n+' משמרות ב'+MONTHS[o.m]).join(' · ')+' (המותר: עד 12 בחודש)';
